@@ -1,0 +1,2 @@
+# PR desechable: comprueba que la revision 'claves' bloquea la fusion. Valor aleatorio, no es una clave real.
+SMTP_CLAVE=wksfP43_vcANXhPO_7-qF1AnbjVG8srOKKA4T6br
