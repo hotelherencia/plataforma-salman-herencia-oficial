@@ -13,8 +13,8 @@ Cada control se acepta con una prueba que lo ejerce
 | Capa | Qué hace | Dónde |
 |---|---|---|
 | GitHub (barrera) | En cada pull request y cada push a `main` corren dos verificaciones: `claves` (gitleaks) y `datos-sensibles` (tarjetas y RUT de personas). | `.github/workflows/revision-secretos.yml` |
-| Protección de `main` | Exige PR y que `claves` y `datos-sensibles` pasen antes de fusionar. Sin esto, la revisión avisa pero no bloquea. Vercel y Railway despliegan desde `main`. | Settings → Branches (lo activa el propietario) |
-| Push protection | GitHub rechaza el `git push` que traiga claves de proveedores conocidos. Gratis por ser repositorio público. | Settings → Code security (lo activa el propietario) |
+| Protección de `main` | Exige PR y que `claves` y `datos-sensibles` pasen antes de fusionar, también para administradores. Activa desde el 2026-12-03; comprobada con el PR #489, que quedó bloqueado por una clave falsa. Vercel y Railway despliegan desde `main`. | Settings → Branches. Detalle: [proteccion-main-y-push-protection.md](proteccion-main-y-push-protection.md) |
+| Push protection | GitHub rechaza el `git push` que traiga claves de proveedores conocidos. Gratis por ser repositorio público. Activo desde el 2026-12-03, junto con el escaneo de secretos. | Settings → Code security |
 | Hook local (aviso temprano) | Lo mismo antes de cada commit. Se salta con `--no-verify`; por eso la barrera es GitHub. | `.githooks/pre-commit`; activar una vez por clon con `git config core.hooksPath .githooks` y `brew install gitleaks` |
 
 - **Reglas de claves:** las de gitleaks por defecto, más dos propias en
