@@ -1,0 +1,61 @@
+# Revisión de claves (gitleaks). La corre .github/workflows/revision-secretos.yml
+# en cada pull request y en cada push a main, y el hook .githooks/pre-commit
+# antes de cada commit. Si encuentra una clave, la entrega queda bloqueada.
+#
+# Si salta con una clave real: primero se ROTA en el proveedor (ya está
+# expuesta: el repositorio es público), después se quita del código.
+# Detalle en docs/operacion/secretos-y-datos-personales.md.
+#
+# Excepciones: solo valores públicos por diseño, cada una con su motivo.
+# No se agrega una excepción para «destrabar» una entrega con una clave real.
+
+title = "Plataforma Salman Herencia: revisión de claves"
+
+[extend]
+useDefault = true
+
+# DATABASE_URL de Railway, SMTP o IMAP con la clave dentro. Las bases locales
+# de desarrollo y pruebas (127.0.0.1, localhost, *.local) no cuentan.
+[[rules]]
+id = "url-con-credenciales"
+description = "URL con usuario y clave hacia un host que no es local"
+regex = '''(?i)\b(?:postgres(?:ql)?|mysql|mariadb|redis|rediss|amqps?|mongodb(?:\+srv)?|smtps?|imaps?)://[^\s:/@'"`]+:([^\s@/'"`]{6,})@([A-Za-z0-9.-]+)'''
+secretGroup = 1
+keywords = ["://"]
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = [
+  '''@(?:127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\]|[A-Za-z0-9-]+\.local)(?:[:/]|$)''',
+  # Plantillas de documentación: ${{ postgres.RAILWAY_PRIVATE_DOMAIN }}, <host>, HOST
+  '''@(?:\$\{|<|HOST\b)''',
+]
+[[rules.allowlists]]
+# La «clave» es un marcador, no un valor: [clave] (privacidad.sanear), ****,
+# <clave>, ${PGPASSWORD}, REDACTED.
+regexes = ['''^(?:\[clave\]|\*+|<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|REDACTED|[xX]+)$''']
+
+# Las reglas por defecto buscan «password», «secret», «token», «key»... en
+# inglés. Aquí las variables se llaman SMTP_CLAVE, CORREO_CLAVE_CIFRADO,
+# secreto. Solo valores literales (entre comillas o en una línea VAR=valor de
+# un .env o un script): `clave` en el código suele ser la clave de
+# idempotencia o una variable, y eso no es un secreto.
+[[rules]]
+id = "clave-en-castellano"
+description = "Valor literal asignado a una clave con nombre en castellano"
+regex = '''(?m)(?:(?i:\b[\w-]*(?:clave|contrase(?:ñ|n)a|secreto)[\w-]*)["']?\s*(?:=|:|:=)\s*["']([A-Za-z0-9_\-+/=.!@#$%^&*~]{16,})["']|^\s*(?:export\s+)?[A-Z0-9_]*(?:CLAVE|CONTRASENA|SECRETO)[A-Z0-9_]*=([^\s"'#]{16,}))'''
+entropy = 3.8
+keywords = ["clave", "contraseña", "contrasena", "secreto"]
+
+# reCAPTCHA v3: la clave de SITIO es pública (va en el HTML de la landing y del
+# front). La clave SECRETA vive solo en RECAPTCHA_SECRET del despliegue.
+[[allowlists]]
+description = "Clave de sitio de reCAPTCHA (pública por diseño)"
+targetRules = ["generic-api-key", "clave-en-castellano"]
+condition = "AND"
+paths = ['''^front/app/reservar/page\.js$''', '''^landing/js/captcha\.js$''']
+regexes = ['''^6L[0-9A-Za-z_-]{38}$''']
+
+# Vector de prueba del RFC 6238, apéndice B (base32 de "12345678901234567890").
+[[allowlists]]
+description = "Vector de prueba público del RFC 6238 (TOTP)"
+regexes = ['''^GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ$''']

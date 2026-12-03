@@ -22,6 +22,12 @@ esta versión.
   específica.
 - **El repositorio no lleva `.env`.** Secretos y `DATABASE_URL` viven en
   variables del despliegue (Railway/Vercel).
+- **Ninguna clave, tarjeta ni dato personal innecesario** en el código, los
+  registros ni lo que se envía a una IA (`docs/operacion/secretos-y-datos-personales.md`).
+  La revisión `claves` + `datos-sensibles` (`.github/workflows/revision-secretos.yml`)
+  bloquea la entrega; en cada clon, `git config core.hooksPath .githooks`. Una
+  clave detectada se rota antes de cualquier otra cosa; jamás se «permite» en
+  `.gitleaks.toml`. Textos hacia el modelo y registros pasan por `servicio/privacidad.py`.
 - **Antes de desplegar o diagnosticar, revisar siempre la configuración
   efectiva** (orden del propietario, 2026-10-30): las claves que lee
   `servicio/configuracion.py` (`cargar_desde_entorno`) se reconcilian contra

@@ -22,7 +22,7 @@ import psycopg
 
 from . import roles
 from . import canal_publico
-from . import politicas, reservas
+from . import politicas, privacidad, reservas
 from . import seguridad
 from .modelo_lenguaje import NoConfigurado
 
@@ -51,17 +51,15 @@ _CAMPOS_PROHIBIDOS = frozenset(
     {"empresa_id", "rol", "tarifa", "total", "precio", "clave", "idempotency_key", "usuario", "estado"}
 )
 
-_AGRUPACION_RUT = "[rut]"
-_AGRUPACION_CORREO = "[correo]"
-_AGRUPACION_TELEFONO = "[teléfono]"
-_AGRUPACION_TARJETA = "[tarjeta]"
-
-_RE_CORREO = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
-_RE_TELEFONO_LARGO = re.compile(r"\+\s?5\s?6[\s-]?9[\s-]?\d{4}[\s-]?\d{4}")
-_RE_TELEFONO_LOCAL = re.compile(r"\b9\d{8}\b")
-_RE_RUT_PUNTOS = re.compile(r"\b\d{1,2}\.\d{3}\.\d{3}-[\dkK]\b")
-_RE_RUT_PLANO = re.compile(r"\b\d{7,9}-[\dkK]\b")
-_RE_TARJETA = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+# NFR-A03: los patrones y la redacción viven en `privacidad` (los comparten
+# el asistente, el adaptador del modelo y los registros). Alias para
+# `evaluacion_agente`, que comprueba que el texto redactado quedó limpio.
+_RE_CORREO = privacidad.RE_CORREO
+_RE_TELEFONO_LARGO = privacidad.RE_TELEFONO_LARGO
+_RE_TELEFONO_LOCAL = privacidad.RE_TELEFONO_LOCAL
+_RE_RUT_PUNTOS = privacidad.RE_RUT_PUNTOS
+_RE_RUT_PLANO = privacidad.RE_RUT_PLANO
+_RE_TARJETA = privacidad.RE_TARJETA
 
 
 class DecisionInvalida(Exception):
@@ -99,15 +97,7 @@ class PoliticaInvalida(Exception):
 def redactar(texto: str) -> str:
     """NFR-A03: quita RUT, tarjetas, correos y teléfonos antes de persistir
     o enviar al modelo. Las fechas y la cantidad de personas se conservan."""
-    if not texto:
-        return ""
-    salida = _RE_CORREO.sub(_AGRUPACION_CORREO, texto)
-    salida = _RE_TELEFONO_LARGO.sub(_AGRUPACION_TELEFONO, salida)
-    salida = _RE_TELEFONO_LOCAL.sub(_AGRUPACION_TELEFONO, salida)
-    salida = _RE_RUT_PUNTOS.sub(_AGRUPACION_RUT, salida)
-    salida = _RE_RUT_PLANO.sub(_AGRUPACION_RUT, salida)
-    salida = _RE_TARJETA.sub(_AGRUPACION_TARJETA, salida)
-    return salida
+    return privacidad.redactar(texto)
 
 
 def _como_fecha(valor) -> date:

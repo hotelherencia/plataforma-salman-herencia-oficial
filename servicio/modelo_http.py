@@ -17,6 +17,7 @@ import urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from . import privacidad
 from .modelo_lenguaje import ModeloFallo
 
 _ZONA_CL = ZoneInfo("America/Santiago")
@@ -26,12 +27,19 @@ _RE_FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
 def _mensaje_openai(mensaje: dict) -> dict:
     """El orquestador habla {rol, texto}; el endpoint exige {role, content}.
 
-    Si el mensaje ya viene en la forma del endpoint, se reenvía tal cual.
+    Si el mensaje ya viene en la forma del endpoint, se reenvía en esa forma.
+    Todo lo que no es la instrucción del sistema pasa por `privacidad.sanear`:
+    quien llama ya redacta (NFR-A03), esto es la última barrera para que ni
+    un dato personal ni una clave salgan hacia el proveedor por un llamador
+    nuevo que lo olvide. Sobre un texto ya redactado no cambia nada.
     """
     if "role" in mensaje and "content" in mensaje:
-        return {"role": mensaje["role"], "content": mensaje["content"]}
-    rol = mensaje.get("rol") or "user"
-    return {"role": rol, "content": mensaje.get("texto", "")}
+        rol, contenido = mensaje["role"], mensaje["content"]
+    else:
+        rol, contenido = mensaje.get("rol") or "user", mensaje.get("texto", "")
+    if rol != "system" and isinstance(contenido, str):
+        contenido = privacidad.sanear(contenido)
+    return {"role": rol, "content": contenido}
 
 
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
@@ -178,9 +186,15 @@ class ModeloHttp:
     def responder(self, sistema: str, pregunta: str, max_tokens: int = 300) -> str:
         """Respuesta de texto libre (asistente público/interno). Mismas defensas que `decidir`:
         sin redirecciones, respuesta acotada y fallo reportado como ModeloFallo."""
+        # La pregunta viene de una persona: sin datos personales ni claves. La
+        # instrucción la arma el servidor (políticas, teléfono y correo del
+        # hotel, que sí deben llegar): solo se le quitan claves.
         cuerpo = json.dumps({
             "model": self._modelo,
-            "messages": [{"role": "system", "content": sistema}, {"role": "user", "content": pregunta}],
+            "messages": [
+                {"role": "system", "content": privacidad.quitar_claves(sistema)},
+                {"role": "user", "content": privacidad.sanear(pregunta)},
+            ],
             "max_tokens": int(max_tokens),
             "temperature": 0.2,
         }).encode("utf-8")

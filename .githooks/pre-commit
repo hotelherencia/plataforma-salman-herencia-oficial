@@ -1,0 +1,30 @@
+#!/bin/sh
+# Antes de cada commit: claves (gitleaks + .gitleaks.toml) y datos sensibles
+# (scripts/revisar_datos_sensibles.py) en lo preparado para el commit.
+#
+# Se activa una vez por clon:   git config core.hooksPath .githooks
+# Requiere gitleaks:            brew install gitleaks  (Windows: winget install gitleaks)
+#
+# Este hook avisa temprano; la barrera que no se puede saltar es la revisión
+# de GitHub (.github/workflows/revision-secretos.yml) exigida para fusionar en main.
+set -u
+raiz=$(git rev-parse --show-toplevel)
+fallo=0
+
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --pre-commit --staged --redact --no-banner --config "$raiz/.gitleaks.toml" "$raiz" || fallo=1
+else
+  echo "aviso: gitleaks no está instalado (brew install gitleaks). GitHub revisará las claves igual al subir." >&2
+fi
+
+py=$(command -v python3 || command -v python || true)
+if [ -n "$py" ]; then
+  "$py" "$raiz/scripts/revisar_datos_sensibles.py" --staged || fallo=1
+fi
+
+if [ "$fallo" -ne 0 ]; then
+  echo "" >&2
+  echo "commit bloqueado: hay una clave o un dato sensible en lo preparado (detalle arriba)." >&2
+  echo "Si la clave es real, rótala en el proveedor antes de seguir: docs/operacion/secretos-y-datos-personales.md" >&2
+  exit 1
+fi

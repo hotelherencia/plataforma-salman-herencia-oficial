@@ -1,0 +1,8 @@
+# Lo que Cursor no lee, no indexa ni envía al modelo. Mismo criterio que
+# .claude/settings.json: los valores de los secretos no salen hacia un
+# asistente de IA (AGENTS.md, política de secretos).
+.env
+.env.*
+**/.env
+**/.env.*
+.cursor/mcp.json

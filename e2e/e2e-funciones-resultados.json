@@ -113,7 +113,7 @@
     "flujo": "fotografiar la factura: timbre SII, líneas a mano y unidades por envase",
     "rol": "administrador",
     "esperado": "proveedor y folio desde el timbre; 2 cajas x 24 + 3 packs x 6 = 66 unidades; costo por unidad",
-    "observado": "Factura N° 390800 de 38525153-K cargada: 2 productos nuevos · 66 unidades sumadas al stock.",
+    "observado": "Factura N° 390800 de [rut] cargada: 2 productos nuevos · 66 unidades sumadas al stock.",
     "estado": "APROBADO"
   },
   {
