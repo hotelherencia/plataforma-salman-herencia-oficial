@@ -45,8 +45,11 @@ function dv(cuerpo) {
   const r = 11 - (suma % 11)
   return r === 11 ? '0' : r === 10 ? 'K' : String(r)
 }
+// RUT ficticio único por corrida. Sobre 50.000.000 (rango de empresas): así no
+// coincide con el RUT de una persona real ni frena la revisión de datos
+// sensibles cuando se versionan los resultados (scripts/revisar_datos_sensibles.py).
 function rutUnico(semilla) {
-  const cuerpo = 10_000_000 + (parseInt(RUN.slice(-5), 36) * 7 + semilla * 104729) % 89_000_000
+  const cuerpo = 50_000_000 + (parseInt(RUN.slice(-5), 36) * 7 + semilla * 104729) % 49_000_000
   return `${cuerpo.toLocaleString('de-DE')}-${dv(cuerpo)}`
 }
 

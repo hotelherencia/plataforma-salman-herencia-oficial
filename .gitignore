@@ -1,6 +1,8 @@
 # Secretos y archivos ajenos al repositorio (no versionar)
 .env
+.env.*
 .env*.local
+!.env.example
 Untitled
 __pycache__/
 .venv/

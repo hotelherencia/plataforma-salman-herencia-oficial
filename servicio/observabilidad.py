@@ -9,7 +9,12 @@ sin método, ruta ni identificador para cruzarlo con la tabla `auditoria`.
 Reglas:
 - Una línea JSON por evento en stdout (Railway/Vercel la indexan tal cual).
 - Jamás se registran cuerpos, cookies, cabeceras de autorización ni query
-  string (el callback OAuth lleva `code`/`state` en la query).
+  string (el callback OAuth lleva `code`/`state` en la query). Por eso el
+  log de acceso de uvicorn va apagado (`aplicacion.main`): escribía la URL
+  completa; la línea `peticion` de este módulo lo reemplaza.
+- Mensaje, campos extra y traza pasan por `privacidad.sanear` antes de
+  salir: un error de PostgreSQL o de un buzón puede traer un correo, un
+  teléfono o una URL con clave, y ese texto no debe llegar a Railway.
 - Cada respuesta lleva `X-Request-ID`; el 500 lo devuelve en el cuerpo para
   que el operador busque el traceback exacto.
 - El detector cuenta respuestas de rechazo (401/403/404/405/429) y rutas
@@ -32,6 +37,8 @@ import uuid
 from contextvars import ContextVar
 
 from fastapi.responses import JSONResponse
+
+from . import privacidad
 
 _request_id: ContextVar[str] = ContextVar("request_id", default="-")
 _PATRON_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -100,14 +107,14 @@ class FormatoJson(logging.Formatter):
             + f".{int(record.msecs):03d}Z",
             "nivel": record.levelname,
             "logger": record.name,
-            "mensaje": record.getMessage(),
+            "mensaje": privacidad.sanear(record.getMessage()),
             "request_id": _request_id.get(),
         }
         for clave, valor in vars(record).items():
             if clave not in _CAMPOS_ESTANDAR and not clave.startswith("_"):
-                datos[clave] = valor
+                datos[clave] = privacidad.sanear_valor(valor)
         if record.exc_info:
-            datos["traza"] = "".join(traceback.format_exception(*record.exc_info))
+            datos["traza"] = privacidad.sanear("".join(traceback.format_exception(*record.exc_info)))
         return json.dumps(datos, ensure_ascii=False, default=str)
 
 

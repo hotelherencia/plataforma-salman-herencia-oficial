@@ -572,4 +572,7 @@ def main(configuracion: Configuracion | None = None) -> None:
         app = crear_app(configuracion=configuracion)
     except ErrorArranque as error:
         raise SystemExit(f"el proceso no arranca: {error}")
-    uvicorn.run(app, host=configuracion.host, port=configuracion.puerto)
+    # Sin log de acceso de uvicorn: escribe la URL con su query (el callback de
+    # Google trae `code` y `state`). `observabilidad` ya deja una línea JSON por
+    # petición, sin query y saneada.
+    uvicorn.run(app, host=configuracion.host, port=configuracion.puerto, access_log=False)
