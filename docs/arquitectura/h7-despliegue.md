@@ -188,8 +188,8 @@ los dos `pyproject.toml` afecta a pip ni a Railway.
   email de autor se mapee a la cuenta GitHub dueña del proyecto. Comprobado este
   día: `hotelherenciacl@gmail.com` (cuenta `hotelherencia`) → build OK;
   `construccion@herencia.local` (sin cuenta GitHub) → bloqueado («commit author
-  email is not valid»); `herrera.jara.cristobal@gmail.com` (cuenta `cherrera0001`,
-  no es la dueña) → bloqueado. El repo quedó con `git config user.email
+  email is not valid»); el correo de un colaborador (otra cuenta de GitHub,
+  no la dueña) → bloqueado. El repo quedó con `git config user.email
   "hotelherenciacl@gmail.com"` (local al repo). Comando para verificar a qué
   cuenta mapea un email: `gh api repos/hotelherencia/plataforma-salman-herencia-oficial/commits/<sha> --jq '.author.login'`.
 - Tres proyectos Vercel quedaron conectados al mismo repo (cada push dispara los
@@ -615,10 +615,10 @@ recepción, caja y aseo; el súper administrador crea los administradores y el d
 
 **Todo cambio de rol se valida:** un alta con rol privilegiado y cualquier cambio de rol (`POST /usuarios/{id}/rol`) quedan
 pendientes hasta que los aprueba un `admin_hotel` o `administrador` que no sea quien los pidió ni el afectado
-(la administradora del hotel, `hotelherencia01@gmail.com` con rol `admin_hotel`, que **no** es súper administradora, los ve y los aprueba en `/hotel/usuarios` y en el panel → «Cambios de rol pendientes»; ahí también ve el listado de usuarios, en solo lectura). Hasta entonces la cuenta nueva está inactiva. Excepción única y
+(la administradora del hotel, con rol `admin_hotel`, que **no** es súper administradora, los ve y los aprueba en `/hotel/usuarios` y en el panel → «Cambios de rol pendientes»; ahí también ve el listado de usuarios, en solo lectura). Hasta entonces la cuenta nueva está inactiva. Excepción única y
 registrada (`sin_aprobador`): aún no existe ningún aprobador activo.
 
-Alta de la administradora del hotel (p. ej. `hotelherencia01@gmail.com`): el súper administrador crea una cuenta
+Alta de la administradora del hotel (con su correo de Google): el súper administrador crea una cuenta
 `admin_hotel` con ese correo vinculado (la primera se aplica sin aprobador; las siguientes las valida ella). Entra con
 usuario/clave o «Entrar con Google», cambia su clave en `/cuenta` y activa el segundo factor. Evidencia en #338: nombre de
 usuario y fecha, sin clave. Una cuenta por persona: el buzón compartido no es una identidad.
