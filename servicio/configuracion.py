@@ -98,6 +98,11 @@ class Configuracion:
     # el arranque real los enciende; las apps de prueba no (evita que hilos
     # de pruebas anteriores toquen la base o servidores ficticios).
     tareas_de_fondo: bool = False
+    # Pool de conexiones a PostgreSQL: máximo de conexiones abiertas a la vez.
+    # 0 = sin pool, una conexión nueva por petición (lo que usan las apps de
+    # prueba, que nunca se cierran y acumularían conexiones). El arranque real
+    # lo enciende con DB_POOL_MAX (por defecto 10).
+    pool_max: int = 0
 
 
 def _normalizar_origenes(valor: str | None) -> str | None:
@@ -168,4 +173,5 @@ def cargar_desde_entorno() -> Configuracion:
         migrar_al_arrancar=os.environ.get("MIGRAR_AL_ARRANCAR", "1") != "0",
         en_vercel=os.environ.get("VERCEL", "") == "1",
         tareas_de_fondo=os.environ.get("VERCEL", "") != "1" and os.environ.get("TAREAS_DE_FONDO", "1") != "0",
+        pool_max=0 if os.environ.get("VERCEL", "") == "1" else max(0, int(os.environ.get("DB_POOL_MAX") or "10")),
     )

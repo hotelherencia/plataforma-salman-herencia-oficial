@@ -14,6 +14,7 @@ from typing import Iterator
 
 import psycopg
 from fastapi import Depends, HTTPException, Request, Response
+from psycopg_pool import PoolTimeout
 
 from .. import roles, seguridad
 
@@ -35,8 +36,20 @@ def conexion(request: Request) -> Iterator[psycopg.Connection]:
             status_code=503,
             detail="base de datos no configurada: fija DATABASE_URL en el despliegue",
         )
-    with psycopg.connect(database_url) as conn:
-        yield conn
+    # Con pool (arranque real): la conexión se presta y vuelve al pool. Igual
+    # que `psycopg.connect` como contexto, hace commit si la ruta termina bien
+    # y rollback si lanza; el pool descarta las conexiones rotas.
+    pool = getattr(request.app.state, "pool", None)
+    if pool is None:
+        with psycopg.connect(database_url) as conn:
+            yield conn
+        return
+    try:
+        with pool.connection() as conn:
+            yield conn
+    except PoolTimeout:
+        _log.warning("pool_agotado max=%s", pool.max_size)
+        raise HTTPException(status_code=503, detail="base de datos ocupada: reintenta en unos segundos")
 
 
 # Dueño: lee todo lo que lee la administración del hotel (GET), pero no cambia datos; solo estas
