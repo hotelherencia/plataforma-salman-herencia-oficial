@@ -18,7 +18,9 @@ for _ruta in (RAIZ / "core" / "incremento1", RAIZ / "verticales" / "hotel" / "in
         sys.path.insert(0, _s)
 
 import psycopg  # noqa: E402
+from contextlib import asynccontextmanager  # noqa: E402
 from fastapi import FastAPI, HTTPException, Request, Response  # noqa: E402
+from psycopg_pool import ConnectionPool  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 
@@ -199,6 +201,36 @@ from .rutas import novedades as rutas_novedades  # noqa: E402  (SPEC-NOV-01: nov
 from .rutas import convenios as rutas_convenios  # noqa: E402  (SPEC-CONV-01: convenios tarifarios)
 
 
+def _abrir_pool(database_url: str, maximo: int, timeout: float = 10.0) -> ConnectionPool:
+    """Pool de conexiones de las rutas (`rutas.comun.conexion`).
+
+    Abrir una conexión a PostgreSQL por petición cuesta red, TLS y
+    autenticación en cada clic; el pool las reutiliza. `check` prueba cada
+    conexión antes de prestarla, así un reinicio de la base no deja
+    conexiones muertas en uso.
+    """
+    pool = ConnectionPool(
+        database_url,
+        min_size=1,
+        max_size=maximo,
+        timeout=timeout,
+        check=ConnectionPool.check_connection,
+        name="servicio",
+        open=False,
+    )
+    pool.open(wait=True, timeout=10)
+    logging.getLogger("servicio").info("pool_abierto max=%s", maximo)
+    return pool
+
+
+@asynccontextmanager
+async def _ciclo_de_vida(app: FastAPI):
+    yield
+    pool = getattr(app.state, "pool", None)
+    if pool is not None:
+        pool.close(timeout=5)
+
+
 def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion | None = None) -> FastAPI:
     if aplicacion is None:
         aplicacion = construir_aplicacion(nucleo=Nucleo(empresa=empresa_desde_config(configuracion)))
@@ -210,6 +242,7 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
     app = FastAPI(
         title="plataforma-salman-herencia-api",
         version="1.1.0",
+        lifespan=_ciclo_de_vida,
         docs_url="/docs" if exponer_docs else None,
         redoc_url="/redoc" if exponer_docs else None,
         openapi_url="/openapi.json" if exponer_docs else None,
@@ -221,6 +254,8 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
     if configuracion is not None and configuracion.database_url:
         _preparar_base_de_datos(configuracion, aplicacion)
         app.state.database_url = configuracion.database_url
+        if configuracion.pool_max > 0:
+            app.state.pool = _abrir_pool(configuracion.database_url, configuracion.pool_max)
     # Traza fija para el log monitor de Railway/Vercel: sin esto, un
     # titular↔sintético mal configurado solo se veía como 401 mudo en el browser.
     logging.getLogger("servicio.sesion").info(
