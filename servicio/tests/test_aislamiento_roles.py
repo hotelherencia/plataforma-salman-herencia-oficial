@@ -116,6 +116,10 @@ class BarridoPorRolTest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.cm.__exit__(None, None, None)
+        # PUT /hotel/politicas con un cuerpo mínimo deja una política sin plazo
+        # de cancelación que otras pruebas leerían como la vigente.
+        with psycopg.connect(URL_TEST) as c:
+            c.execute("DELETE FROM politicas_hotel WHERE empresa_id = 'EMP-SINTETICA-001'")
 
     # --- cuerpos mínimos válidos a partir del esquema OpenAPI ------------------------------------
     def _resolver(self, esq):

@@ -42,8 +42,16 @@ class OfertaReservaDominioTest(unittest.TestCase):
             exigir_base_libre(c)
             c.execute(
                 "TRUNCATE auditoria, tareas_operativas, claves_idempotencia, liquidaciones, efectos_nucleo, "
-                "pagos, cargos, reservas, tarifas, sesiones, usuarios, habitaciones RESTART IDENTITY CASCADE")
+                "pagos, cargos, reservas, tarifas, sesiones, usuarios, habitaciones, "
+                # Sin fila rige la política inicial («24 horas»); otras pruebas
+                # (test_aislamiento_roles) guardan una sin plazo de cancelación.
+                "politicas_hotel RESTART IDENTITY CASCADE")
             seguridad.asegurar_admin_inicial(c, EMPRESA, ADMIN[0], ADMIN[1])
+            # HAB-SIN-TAR solo queda sin tarifa si su tipo no trae precio base
+            # (regla 4 de servicio/precios.py). Otras pruebas, como
+            # test_tarifas_publicas, dejan `doble` con precio: se fija aquí.
+            c.execute("INSERT INTO tipos_habitacion (id, nombre, capacidad_base, orden) VALUES ('doble', 'Doble', 2, 1) "
+                      "ON CONFLICT (id) DO UPDATE SET precio_base_clp = NULL")
             for hid, cap, op, mant in (("HAB-A-1", 2, "disponible", False), ("HAB-A-2", 2, "disponible", False),
                                        ("HAB-A-3", 4, "disponible", False), ("HAB-A-4", 2, "bloqueada", False),
                                        ("HAB-A-5", 2, "disponible", True), ("HAB-SIN-TAR", 2, "disponible", False)):

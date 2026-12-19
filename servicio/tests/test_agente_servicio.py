@@ -81,6 +81,9 @@ class AgenteServicioBaseTest(unittest.TestCase):
             from servicio.reservas import sembrar_habitaciones
 
             sembrar_habitaciones(conexion)
+            # Solo HAB-SINT-101 tiene precio: las demás (tipo doble) no deben
+            # heredar un precio base que otra prueba haya dejado en el tipo.
+            conexion.execute("UPDATE tipos_habitacion SET precio_base_clp = NULL WHERE id = 'doble'")
             conexion.execute(
                 "INSERT INTO excepciones_precio (id, habitacion_id, fecha_desde, fecha_hasta, precio_clp) "
                 "VALUES ('TAR-FIJA', 'HAB-SINT-101', '2026-01-01', '2027-12-31', 50000)"
