@@ -34,9 +34,18 @@ class ClaveActualIn(BaseModel):
     clave: str = Field(min_length=1)
 
 
+MAX_ITEMS_EQUIPAMIENTO = 20
+MAX_LARGO_ITEM_EQUIPAMIENTO = 40
+
+
 class HabitacionIn(BaseModel):
     tipo: str = Field(min_length=1, max_length=50)
     capacidad: int = Field(gt=0, le=30)
+    # Requisito 4.1 (#530): ficha completa. Un campo ausente no cambia lo guardado; `null` (o texto
+    # vacío) borra el dato. Así los clientes que solo envían tipo y capacidad no pierden nada.
+    camas: str | None = Field(default=None, max_length=120)
+    bano: Literal["privado", "compartido"] | None = None
+    equipamiento: list[str] | None = None
 
     @field_validator("tipo")
     @classmethod
@@ -46,6 +55,35 @@ class HabitacionIn(BaseModel):
             raise ValueError("el tipo no puede quedar vacío")
         return valor
 
+    @field_validator("camas")
+    @classmethod
+    def _camas_sin_bordes(cls, valor: str | None) -> str | None:
+        return (valor or "").strip() or None
+
+    @field_validator("equipamiento")
+    @classmethod
+    def _equipamiento_limpio(cls, valor: list[str] | None) -> list[str] | None:
+        """Sin bordes, sin vacíos y sin repetidos (sin distinguir mayúsculas), en el orden dado."""
+        if valor is None:
+            return None
+        items: list[str] = []
+        vistos: set[str] = set()
+        for item in valor:
+            item = item.strip()
+            if not item or item.casefold() in vistos:
+                continue
+            if len(item) > MAX_LARGO_ITEM_EQUIPAMIENTO:
+                raise ValueError(f"cada elemento del equipamiento admite hasta {MAX_LARGO_ITEM_EQUIPAMIENTO} caracteres")
+            vistos.add(item.casefold())
+            items.append(item)
+        if len(items) > MAX_ITEMS_EQUIPAMIENTO:
+            raise ValueError(f"el equipamiento admite hasta {MAX_ITEMS_EQUIPAMIENTO} elementos")
+        return items or None
+
+    def ficha_enviada(self) -> dict:
+        """Solo los campos de la ficha que vinieron en el cuerpo (los ausentes no se tocan)."""
+        return {campo: getattr(self, campo) for campo in ("camas", "bano", "equipamiento") if campo in self.model_fields_set}
+
 
 # spec-hotel-operacion-v1 §2.2: id estable y apto para URL (clave primaria).
 PATRON_ID_HABITACION = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,49}$"
@@ -54,6 +92,20 @@ PATRON_ID_HABITACION = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,49}$"
 class ServicioIn(BaseModel):
     en_servicio: bool
     motivo: str | None = Field(default=None, max_length=200)
+    # Retiro por fechas [desde, hasta): con `hasta` la habitación vuelve sola a la venta ese día;
+    # sin `hasta` queda retirada hasta que se reincorpore (2026-12-20).
+    desde: date | None = None
+    hasta: date | None = None
+
+    @model_validator(mode="after")
+    def _rango(self):
+        if self.en_servicio and (self.desde or self.hasta):
+            raise ValueError("las fechas solo aplican al retirar de operación")
+        if self.desde and not self.hasta:
+            raise ValueError("indica qué día vuelve a la venta cuando das la fecha de inicio")
+        if self.hasta and self.hasta <= max(self.desde or date.today(), date.today()):
+            raise ValueError("el día en que vuelve a la venta debe ser posterior al inicio y a hoy")
+        return self
 
 
 class HuespedIn(BaseModel):
@@ -63,7 +115,8 @@ class HuespedIn(BaseModel):
     # verificador; pasaporte alfanumérico). Sin tipo se acepta el texto
     # heredado (conversiones y clientes anteriores).
     documento_tipo: Literal["rut", "pasaporte"] | None = None
-    # #454: contacto del titular para confirmar y avisar; opcional para no romper clientes anteriores.
+    # #454: contacto del titular para confirmar y avisar; opcional para no romper clientes anteriores
+    # (la pantalla /hotel/reserva sí exige al menos uno, salvo en reservas provisorias).
     correo: str | None = Field(default=None, max_length=120)
     telefono: str | None = Field(default=None, max_length=40)
 
@@ -372,6 +425,19 @@ class TransferenciaStockCoreIn(TransferenciaStockIn):
     producto_id: str = Field(min_length=3, max_length=60)
 
 
+class CancelacionIn(BaseModel):
+    """Cancelación de una reserva; perdonar la penalidad exige motivo (decisión 2026-12-21)."""
+    perdonar_penalidad: bool = False
+    motivo: str | None = Field(default=None, max_length=150)
+
+    @model_validator(mode="after")
+    def _motivo_al_perdonar(self):
+        self.motivo = " ".join((self.motivo or "").split()) or None
+        if self.perdonar_penalidad and len(self.motivo or "") < 3:
+            raise ValueError("indica el motivo para no cobrar la penalidad")
+        return self
+
+
 class ReversoCargoIn(BaseModel):
     motivo: str = Field(min_length=3, max_length=150)
 
@@ -507,8 +573,8 @@ class DocumentoHuespedIn(BaseModel):
     # #360: recepción confirma la unidad al llegar; si difiere, se reasigna en
     # la misma transacción de la entrada.
     habitacion_id: str | None = Field(default=None, min_length=1, max_length=50)
-    # 2026-11-20 (SPEC-06): especificar al check-in si ingresan 1 o 2 personas.
-    personas: Literal[1, 2] | None = None
+    # SPEC-06: cuántas personas ingresan. El tope real es la capacidad de la habitación (409 en la entrada).
+    personas: int | None = Field(default=None, ge=1, le=30)
 
     @model_validator(mode="after")
     def _documento_valido(self):

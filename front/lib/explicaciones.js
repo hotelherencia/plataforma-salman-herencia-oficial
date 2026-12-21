@@ -30,7 +30,7 @@ export const EXPLICACIONES = {
     mide: 'Reservas cuya Llegada ya pasó y nadie registró en recepción.',
     formula: 'Llegadas atrasadas = reservas confirmadas con fecha de Llegada anterior a hoy.',
     cuenta: 'Reservas confirmadas con Llegada de ayer o antes, sin registrar.',
-    noCuenta: 'Las de hoy (están en «Llegadas de hoy»). La plataforma aún no marca «no se presentó»: hay que registrar la Llegada o cancelar.',
+    noCuenta: 'Las de hoy (están en «Llegadas de hoy»). Se cierran registrando la Llegada, marcando «No llegó» o cancelando.',
     ejemplo: 'Hoy es 19/11: una reserva con Llegada el 17/11 que sigue sin registrar suma 1.',
   },
   salidas_vencidas: {
@@ -43,16 +43,16 @@ export const EXPLICACIONES = {
   habitaciones_total: {
     mide: 'Cuántas habitaciones tiene registradas el hotel.',
     formula: 'Habitaciones registradas = todas las habitaciones del mantenedor (o del tipo elegido).',
-    cuenta: 'Todas: disponibles, ocupadas, en mantenimiento y fuera de servicio.',
+    cuenta: 'Todas: disponibles, ocupadas, retiradas por fechas y fuera de servicio.',
     noCuenta: 'Nada se descuenta en este número.',
     ejemplo: 'Con 17 habitaciones en el mantenedor, el panel muestra 17.',
   },
   habitaciones_vendibles: {
     mide: 'Cuántas habitaciones se pueden vender hoy, estén ocupadas o no.',
-    formula: 'Vendibles = habitaciones registradas − en mantenimiento hoy − bloqueadas − fuera de servicio.',
+    formula: 'Vendibles = habitaciones registradas − retiradas por fechas hoy − bloqueadas − fuera de servicio.',
     cuenta: 'Habitaciones habilitadas para la venta, incluidas las que hoy tienen huésped.',
-    noCuenta: 'Mantenimiento vigente hoy, bloqueadas y fuera de servicio.',
-    ejemplo: '17 registradas − 1 en mantenimiento − 1 fuera de servicio = 15 vendibles.',
+    noCuenta: 'Retiradas por fechas hoy, bloqueadas y fuera de servicio.',
+    ejemplo: '17 registradas − 1 retirada por fechas − 1 fuera de servicio = 15 vendibles.',
   },
   habitaciones_ocupadas: {
     mide: 'Cuántas habitaciones están ocupadas en este momento.',
@@ -83,23 +83,23 @@ export const EXPLICACIONES = {
     ejemplo: '2 tareas creadas por Salidas + 1 por cambio de habitación = 3.',
   },
   en_mantenimiento: {
-    mide: 'Cuántas habitaciones están hoy en mantenimiento.',
-    formula: 'En mantenimiento = habitaciones con un mantenimiento cuyo rango de fechas incluye hoy.',
-    cuenta: 'Mantenimientos vigentes hoy (desde ≤ hoy y antes del «hasta»; sin «hasta», solo hasta hoy).',
-    noCuenta: 'Mantenimientos programados para fechas futuras.',
-    ejemplo: 'Un mantenimiento del 18 al 20 cuenta el 18 y el 19, no el 20.',
+    mide: 'Cuántas habitaciones están retiradas hoy con fecha de vuelta.',
+    formula: 'Retiradas por fechas = habitaciones con un retiro cuyo rango de fechas incluye hoy.',
+    cuenta: 'Retiros vigentes hoy (ya empezaron y la fecha de vuelta es posterior a hoy).',
+    noCuenta: 'Retiros programados para fechas futuras y los que no tienen fecha de vuelta.',
+    ejemplo: 'Un retiro desde el 18 que vuelve a la venta el 20 cuenta el 18 y el 19, no el 20.',
   },
   fuera_de_servicio: {
     mide: 'Cuántas habitaciones están retiradas de la operación.',
     formula: 'Fuera de servicio = habitaciones cuyo estado actual es «fuera de servicio».',
     cuenta: 'Habitaciones fuera de servicio hoy.',
-    noCuenta: 'Mantenimientos con fecha (se ven en «En mantenimiento»).',
+    noCuenta: 'Las que tienen fecha de vuelta (se ven en «Retiradas por fechas»).',
     ejemplo: 'Si una habitación está fuera de servicio por reparación mayor, el panel muestra 1.',
   },
   unidades_noche: {
     mide: 'Cuántas noches de habitación tuvo el hotel para vender en el periodo.',
     formula: 'Unidades-noche = suma, noche a noche, de las habitaciones existentes esa noche.',
-    cuenta: 'Cada habitación ya registrada esa noche, incluidas las en mantenimiento; también cualquier habitación que tenga una reserva esa noche.',
+    cuenta: 'Cada habitación ya registrada esa noche, incluidas las retiradas por fechas; también cualquier habitación que tenga una reserva esa noche.',
     noCuenta: 'Habitaciones fuera de servicio (según su estado actual) y habitaciones que aún no se registraban esa noche.',
     ejemplo: '16 habitaciones × 7 noches = 112 unidades-noche.',
   },
@@ -152,6 +152,13 @@ export const EXPLICACIONES = {
     noCuenta: 'La fecha en que se canceló (no se usa para filtrar).',
     ejemplo: '2 canceladas de 2 y 3 noches dentro del periodo = 2 reservas, 5 noches.',
   },
+  reservas_no_llegaron: {
+    mide: 'Cuántas reservas quedaron marcadas como «No llegó» con noches dentro del periodo.',
+    formula: 'No llegaron = reservas marcadas «No llegó» cuyas fechas de estadía tocan el periodo; debajo, cuántas de sus noches caían en él.',
+    cuenta: 'Huéspedes que no avisaron ni se presentaron, registrados por recepción o administración.',
+    noCuenta: 'Las canceladas ni las llegadas atrasadas que nadie ha marcado todavía. No suman noches ocupadas.',
+    ejemplo: '1 reserva de 3 noches marcada «No llegó» dentro del periodo = 1 reserva, 3 noches.',
+  },
   reservas_registradas: {
     mide: 'Cuántas reservas se crearon dentro del periodo.',
     formula: 'Reservas registradas = reservas con fecha de creación dentro del periodo, agrupadas por su estado actual.',
@@ -181,11 +188,3 @@ export const EXPLICACIONES = {
     ejemplo: '$360.000 ÷ 15 unidades-noche = $24.000 por habitación disponible.',
   },
 }
-
-/** Indicadores estándar de la industria que el panel todavía no calcula. */
-export const AUN_NO_DISPONIBLES = [
-  {
-    nombre: 'No se presentó',
-    texto: 'La plataforma aún no tiene ese estado: esas reservas aparecen en «Llegadas atrasadas sin registrar».',
-  },
-]

@@ -15,6 +15,7 @@ import { SUBNAV_RESERVAS } from '../../../../lib/menu-hotel'
 import { fechaATexto, fechaHora, plural } from '../../../../lib/formato'
 import { nombreDocumento, nombreMedio } from '../../../../lib/caja'
 import { useMensajes } from '../../../_componentes/centro-mensajes'
+import { confirmarCierre, textoCerrada } from '../../../../lib/cancelacion'
 
 /**
  * Detalle de la reserva con su cuenta (spec-hotel-operacion-v1 §3.2). El saldo
@@ -27,6 +28,7 @@ const ETIQUETA_ESTADO = {
   en_estadia: 'en estadía',
   finalizada: 'finalizada',
   cancelada: 'cancelada',
+  no_llego: 'no llegó',
 }
 
 const SIGUIENTE_PASO = {
@@ -124,27 +126,23 @@ export default function DetalleReserva() {
     }
   }
 
-  // Cancelación por operación de dominio (POST /hotel/reservas/{id}/cancelacion).
-  async function cancelarReserva() {
-    const confirmado = await confirmar({
-      titulo: 'Cancelar reserva',
-      mensaje: `¿Cancelar la reserva ${reservaId} de ${reserva.huesped_nombre}? Se aplica la política de cancelación vigente de la reserva.`,
-      textoConfirmar: 'Cancelar reserva',
-      variante: 'peligro',
-    })
-    if (!confirmado) return
+  // Cierre por operación de dominio: POST /hotel/reservas/{id}/cancelacion o /no-llego.
+  async function cerrarReserva(operacion) {
     setError('')
     setAviso('')
     try {
-      const r = await api(`/hotel/reservas/${encodeURIComponent(reservaId)}/cancelacion`, {
+      const actual = await api(`/hotel/reservas/${encodeURIComponent(reservaId)}`)
+      if (actual.estado >= 400) { setError(mensajeDeError(actual.datos, actual.estado)); return }
+      const cuerpo = await confirmarCierre(operacion, actual.datos, { confirmar, solicitarTexto })
+      if (!cuerpo) return
+      const r = await api(`/hotel/reservas/${encodeURIComponent(reservaId)}/${operacion}`, {
         metodo: 'POST',
-        claveIdempotencia: `can-${crypto.randomUUID().slice(0, 12)}`,
-        cuerpo: {},
+        claveIdempotencia: `cie-${crypto.randomUUID().slice(0, 12)}`,
+        cuerpo,
       })
       if (r.estado >= 400) setError(mensajeDeError(r.datos, r.estado))
       else {
-        const penalidad = r.datos.penalidad_clp ? ` Penalidad aplicada: ${clp(r.datos.penalidad_clp)}.` : ' Sin penalidad.'
-        const msgOk = `Reserva cancelada.${penalidad}`
+        const msgOk = textoCerrada(r.datos)
         setAviso(msgOk)
         notificarExito(msgOk)
         setVersion((v) => v + 1)
@@ -373,9 +371,17 @@ export default function DetalleReserva() {
                   Las fechas no se editan directamente porque afectan cupo y tarifa noche a noche. Para cambiar fechas en V1,
                   cancela esta reserva y registra una <Link href="/hotel/reserva">nueva reserva</Link>.
                 </p>
-                <button type="button" className="boton-secundario" onClick={cancelarReserva}>
+                <button type="button" className="boton-secundario" onClick={() => cerrarReserva('cancelacion')}>
                   Cancelar reserva
                 </button>
+                {reserva.no_llego && (
+                  <>
+                    <p className="nota-clave">La Llegada está atrasada. Si el huésped no avisó ni se presentó, regístralo aquí en vez de cancelar.</p>
+                    <button type="button" className="boton-secundario" onClick={() => cerrarReserva('no-llego')}>
+                      No llegó
+                    </button>
+                  </>
+                )}
               </div>
             )}
             {reserva.reasignaciones?.length > 0 && (

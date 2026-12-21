@@ -98,7 +98,7 @@ class PersonasReservaTest(unittest.TestCase):
         s = self.cliente.post("/publico/solicitudes", json={
             "habitacion_id": "HAB-P-4", "inicio": str(HOY + timedelta(days=6)),
             "fin": str(HOY + timedelta(days=8)), "personas": 4,
-            "huesped_nombre": "Solicita Personas", "huesped_contacto": "personas@test.cl",
+            "huesped_nombre": "Solicita Personas", "huesped_contacto": "personas@test.cl · Doc: 12.345.678-5",
         }, headers={"Idempotency-Key": self.clave()})
         self.assertEqual(s.status_code, 201, s.text)
         sid = s.json()["solicitud_id"]

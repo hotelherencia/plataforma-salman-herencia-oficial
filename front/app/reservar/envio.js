@@ -28,6 +28,13 @@ export function conCodigo(mensaje, codigo) {
   return codigo ? `${mensaje} (código ${codigo})` : mensaje
 }
 
+/** Desarrollo en este computador: la clave de sitio de producción no entrega token en
+ *  127.0.0.1 ni localhost, así que ahí /reservar envía sin reCAPTCHA. La API decide igual:
+ *  con RECAPTCHA_SECRET_KEY (producción) rechaza la solicitud sin token. */
+export function esEntornoLocal(hostname) {
+  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]' || hostname === '::1'
+}
+
 function errorRecaptcha(causa) {
   return Object.assign(new Error(causa), { causa })
 }

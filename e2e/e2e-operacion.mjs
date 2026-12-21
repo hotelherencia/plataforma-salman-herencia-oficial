@@ -171,11 +171,11 @@ try {
 
   await caso('MAN-02', '/hotel/habitaciones/[id]', 'abrir la ficha desde el inventario', 'administrador', 'ficha con datos, precio, reservas, tareas y auditoría', async () => {
     await ir(admin, '/hotel/habitaciones')
-    await admin.locator('.inventario-fila', { hasText: HAB_M }).getByRole('link', { name: 'Ficha' }).click()
+    await admin.locator('.inventario-fila', { hasText: HAB_M }).getByRole('link', { name: HAB_M }).click()
     await admin.waitForTimeout(1800)
     esperar(admin.url().endsWith(`/hotel/habitaciones/${HAB_M}`), admin.url())
     const t = await texto(admin)
-    for (const seccion of ['Datos y estado actual', 'Editar datos', 'Retirar de operación', 'Precio y excepciones por fecha', 'Reservas de la habitación', 'Historial de cambios']) {
+    for (const seccion of ['Datos y estado actual', 'Retirar de operación', 'Precio y excepciones por fecha', 'Reservas de la habitación', 'Historial de cambios']) {
       esperar(t.includes(seccion), `falta sección «${seccion}»`)
     }
     esperar(t.includes(RES_M.reserva_id), 'la reserva previa no aparece en la ficha')
@@ -185,19 +185,16 @@ try {
 
   await caso('MAN-03', '/hotel/habitaciones/[id]', 'editar tipo y capacidad con reserva previa', 'administrador', 'cambio aplicado y auditado; reserva intacta', async () => {
     const antes = (await api('GET', `/hotel/reservas/${RES_M.reserva_id}`, { cookie: cAdmin })).datos
-    await admin.getByRole('textbox', { name: 'Tipo' }).fill('suite')
-    await admin.getByRole('spinbutton', { name: 'Capacidad' }).fill('3')
-    await admin.getByRole('button', { name: 'Guardar cambios' }).click()
-    await admin.waitForTimeout(1800)
-    const conf = await confirmacion(admin)
-    esperar(conf && conf.includes('tipo doble → suite') && conf.includes('capacidad 2 → 3'), `confirmación: ${conf}`)
+    // La ficha ya no tiene formulario de edición (2026-12-20): el cambio va por la API.
+    const edicion = await api('PUT', `/hotel/habitaciones/${HAB_M}`, { cookie: cAdmin, clave: K('man-03-editar'), cuerpo: { tipo: 'suite', capacidad: 3 } })
+    esperar(edicion.estado === 200, `edición: ${edicion.estado} ${JSON.stringify(edicion.datos)}`)
     const ficha = (await api('GET', `/hotel/habitaciones/${HAB_M}`, { cookie: cAdmin })).datos
     esperar(ficha.tipo === 'suite' && ficha.capacidad === 3, 'no se persistió el cambio')
     esperar(ficha.auditoria.some((x) => x.resultado === 'editada tipo: doble→suite; capacidad: 2→3'), 'sin fila de auditoría')
     const despues = (await api('GET', `/hotel/reservas/${RES_M.reserva_id}`, { cookie: cAdmin })).datos
     for (const campo of ['inicio', 'fin', 'estado', 'tarifa_noche_aceptada_clp']) esperar(antes[campo] === despues[campo], `la reserva cambió ${campo}`)
     esperar(antes.cuenta.saldo_clp === despues.cuenta.saldo_clp, 'la cuenta de la reserva cambió')
-    return conf
+    return 'tipo doble → suite, capacidad 2 → 3; reserva intacta'
   })
 
   await caso('MAN-04', '/hotel/habitaciones/[id]', 'tarifa nueva cambia la venta y no la reserva', 'administrador', 'oferta a 70000; reserva sigue a 50000; la ficha lista la excepción', async () => {

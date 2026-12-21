@@ -427,13 +427,6 @@ a {
   box-shadow: 0 28px 60px rgba(23, 51, 38, 0.16);
 }
 
-.modulo-tarjeta.cerrado {
-  background: var(--papel-suave);
-  box-shadow: none;
-  border-style: dashed;
-  opacity: 0.72;
-}
-
 .modulo-cabecera {
   display: flex;
   justify-content: space-between;
@@ -462,21 +455,11 @@ a {
   color: var(--verde-oscuro);
 }
 
-.modulo-insignia.cerrado {
-  background: var(--papel);
-  color: var(--tinta-suave);
-  border: 1px solid var(--linea);
-}
-
 .modulo-nombre-fila {
   display: flex;
   align-items: center;
   gap: 0.55rem;
   color: var(--verde);
-}
-
-.modulo-tarjeta.cerrado .modulo-nombre-fila {
-  color: var(--tinta-suave);
 }
 
 .modulo-nombre {
@@ -497,14 +480,6 @@ a {
   font-size: 0.85rem;
   font-weight: 700;
   color: var(--verde);
-}
-
-.modulo-candado {
-  margin-top: 0.35rem;
-  font-size: 0.72rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--tinta-suave);
 }
 
 /* Contenido */
@@ -1417,7 +1392,15 @@ a.boton-primario {
   border: 1px solid var(--linea);
 }
 
-.estado-cancelada {
+/* «No llegó» separado de «Cancelar reserva»: son cobros distintos. */
+.no-llego {
+  margin-top: 1.2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--linea);
+}
+
+.estado-cancelada,
+.estado-no_llego {
   background: var(--peligro-suave);
   color: var(--peligro);
 }
@@ -2252,8 +2235,10 @@ a.boton-primario {
   align-items: start;
 }
 
+/* minmax(0, …): sin él, el contenido ancho estira la columna y se sale de la tarjeta. */
 .tipo-tarjeta {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.8rem;
 }
 
@@ -2372,13 +2357,24 @@ a.boton-primario {
 }
 
 .fila-habitacion {
-  display: grid;
-  grid-template-columns: minmax(5.5rem, 1fr) 5.5rem auto auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.25rem 0.4rem;
-  border-radius: 8px;
-  font-size: 0.85rem;
+  gap: 0.25rem 0.5rem;
+}
+
+/* Habitación y precio alineados entre filas; lo demás baja de línea si no cabe. */
+.fila-habitacion > a {
+  flex: 0 0 4.5rem;
+}
+
+.fila-habitacion > a + span {
+  flex: 0 0 4.5rem;
+}
+
+.fila-habitacion > .enlace-boton {
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 .tipo-habitaciones li:nth-child(odd) {
@@ -2390,7 +2386,8 @@ a.boton-primario {
 }
 
 .tipo-fuera {
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
+  order: 1;
   font-size: 0.75rem;
   color: var(--tinta-suave);
 }

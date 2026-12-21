@@ -46,7 +46,7 @@ class MaduracionOperativaTest(unittest.TestCase):
         with psycopg.connect(URL_TEST) as conexion:
             exigir_base_libre(conexion)
             conexion.execute(
-                "TRUNCATE auditoria, tareas_operativas, claves_idempotencia, liquidaciones, efectos_nucleo, "
+                "TRUNCATE politicas_hotel, auditoria, tareas_operativas, claves_idempotencia, liquidaciones, efectos_nucleo, "
                 "pagos, cargos, reservas, tarifas, sesiones, usuarios, habitaciones RESTART IDENTITY CASCADE"
             )
             seguridad.asegurar_admin_inicial(conexion, EMPRESA, ADMIN[0], ADMIN[1])
@@ -489,15 +489,15 @@ class MaduracionOperativaTest(unittest.TestCase):
         self.assertIn("HAB-SINT-102", {i["habitacion_id"] for i in oferta})
         self.assertEqual(self.cancelar(rid, "can-eli-2").status_code, 409)
 
-    def test_cancelacion_fuera_de_plazo_carga_la_primera_noche(self):
+    def test_cancelacion_fuera_de_plazo_carga_el_total_de_la_reserva(self):
         rid = self.reservar("HAB-SINT-103", P1, P2, "Fabián", clave="r-fab")
         respuesta = self.cancelar(rid, "can-fab")
         self.assertEqual(respuesta.status_code, 200)
         self.assertEqual(respuesta.json()["penalidad_clp"], 50_000)
-        # solo la penalidad de la primera noche (sin alojamiento ni reverso)
+        # solo la penalidad: el 100 % de la reserva (sin alojamiento ni reverso)
         cargos = self._cargos_de(rid)
         self.assertEqual(len(cargos), 1)
-        penalidad = [c for c in cargos if c[1] == "cargo" and "primera noche" in c[2]]
+        penalidad = [c for c in cargos if c[1] == "cargo" and "100 % de la reserva" in c[2]]
         self.assertEqual(len(penalidad), 1)
         self.assertEqual(penalidad[0][3], 50_000)
 

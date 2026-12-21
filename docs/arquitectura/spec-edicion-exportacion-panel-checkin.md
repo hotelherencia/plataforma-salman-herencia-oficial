@@ -25,6 +25,6 @@
 - En el gráfico «Ocupación y reservas por noche» de /hotel/panel, cada bloque de color (En casa, Reservadas, Disponibles) debe mostrar su número de forma visible siempre que sea mayor que 0 (sin ocultarlo por umbral de porcentaje).
 - La vista debe diferenciar explícitamente el alcance temporal seleccionado: **Distribución actual (Hoy)**, **Día**, **Semana** y **Mes**.
 
-### SPEC-06: Check-in con especificación de 1 o 2 personas que ingresan
-- Al registrar la llegada (POST /hotel/reservas/{reserva_id}/entrada y pantalla /hotel/estadia), recepción debe especificar si ingresan **1** o **2** personas (personas: 1 | 2).
-- El backend valida la capacidad de la habitación, persiste eservas.personas dentro de la misma transacción e incluye personas en la clave de idempotencia y respuesta.
+### SPEC-06: Check-in con especificación de las personas que ingresan
+- Al registrar la llegada (POST /hotel/reservas/{reserva_id}/entrada y pantalla /hotel/estadia), recepción debe especificar cuántas personas ingresan, de 1 a la capacidad de la habitación (enmienda 2026-12-21: antes solo 1 o 2, lo que dejaba en 1 las reservas de 3 o más). Sobre la capacidad → 409.
+- El backend valida la capacidad de la habitación, persiste reservas.personas dentro de la misma transacción e incluye personas en la clave de idempotencia y respuesta.

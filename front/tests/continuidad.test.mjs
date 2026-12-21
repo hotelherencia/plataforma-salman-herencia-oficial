@@ -118,7 +118,7 @@ test('landinpage#1: preselecciona el tipo con cupo; si no hay, lo dice y ofrece 
   assert.deepEqual(elegirTipo(grupos, 'matrimonial'), { tipo: 'matrimonial', aviso: '' })
   const sinCupo = elegirTipo(grupos, 'triple')
   assert.equal(sinCupo.tipo, 'doble')
-  assert.match(sinCupo.aviso, /No queda cupo en Triple/)
+  assert.match(sinCupo.aviso, /no ofrecemos Triple/)
   assert.doesNotMatch(sinCupo.aviso, /HAB-|\d{2,}/)
   assert.deepEqual(elegirTipo(grupos, ''), { tipo: 'doble', aviso: '' })
   assert.deepEqual(elegirTipo([], 'doble'), { tipo: '', aviso: '' })
@@ -132,4 +132,14 @@ test('#339: enlace desde Google Maps con UTM abre /reservar sin avisos ni datos 
   assert.equal(leido.fin, '')
   assert.equal(leido.ref, '')
   assert.equal(urlCanonica(href, leido), '/reservar')
+})
+
+test('RUT o pasaporte obligatorio en la solicitud: vacío, RUT con dígito malo y formatos inválidos se rechazan', () => {
+  const base = ['Ana', 'ana@example.cl', '+56 9 1234 5678']
+  assert.equal(erroresContacto(...base, '').documento, 'Escribe tu RUT o pasaporte.')
+  assert.match(erroresContacto(...base, '12.345.678-4').documento, /dígito verificador/)
+  assert.deepEqual(erroresContacto(...base, '12.345.678-5'), {})
+  assert.deepEqual(erroresContacto(...base, '12345678-5', 'rut'), {})
+  assert.deepEqual(erroresContacto(...base, 'AB123456', 'pasaporte'), {})
+  assert.ok(erroresContacto(...base, 'A-1', 'pasaporte').documento)
 })

@@ -130,6 +130,8 @@ const FORMULAS_HUMANAS = {
     'Total de noches comprometidas bajo reservas confirmadas en el período.',
   'reservas_canceladas':
     'Cantidad de reservas anuladas en el período y total de noches liberadas.',
+  'reservas_no_llegaron':
+    'Cantidad de reservas cuyo huésped no se presentó en el período y total de noches liberadas.',
   'reservas_registradas':
     'Cantidad de reservas gestionadas en el sistema para este período.',
 }

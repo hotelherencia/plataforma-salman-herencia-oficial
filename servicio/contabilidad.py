@@ -998,7 +998,7 @@ def conciliacion_diaria(conexion: psycopg.Connection, empresa_id: str, fecha: da
         "FROM reservas r "
         "JOIN convenios_tarifarios cv ON cv.id = r.convenio_id "
         "LEFT JOIN clientes cl ON cl.id = COALESCE(r.cliente_id, cv.cliente_id) "
-        "WHERE r.empresa_id = %s AND r.estado <> 'cancelada' "
+        "WHERE r.empresa_id = %s AND r.estado NOT IN ('cancelada', 'no_llego') "
         "AND ((r.inicio <= %s AND r.fin > %s) OR EXISTS ("
         "  SELECT 1 FROM pagos p WHERE p.reserva_id = r.id AND p.fecha_contable = %s AND p.estado = 'confirmado'"
         ")) ORDER BY cv.nombre, r.habitacion_id",

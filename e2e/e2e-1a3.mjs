@@ -335,6 +335,7 @@ try {
     await admin.goto(`${FRONT}/hotel/reserva?habitacion_id=${encodeURIComponent(HAB)}&inicio=${D(8)}&fin=${D(10)}&hora_llegada=11:00&hora_salida=15:00`)
     await admin.waitForTimeout(800)
     await admin.getByLabel('Huésped').fill('Huésped E2E Recargos')
+    await admin.getByRole('textbox', { name: 'Correo' }).fill('huesped@example.test')
     // #367: documento del huésped obligatorio (RUT sintético válido).
     await admin.getByRole('textbox', { name: 'Número de documento' }).fill('11.111.111-1')
     await admin.getByRole('button', { name: 'Confirmar reserva' }).click()

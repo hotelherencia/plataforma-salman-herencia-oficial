@@ -12,6 +12,7 @@ const ETIQUETA_ESTADO = {
   en_estadia: 'en estadía',
   finalizada: 'finalizada',
   cancelada: 'cancelada',
+  no_llego: 'no llegó',
 }
 
 /**

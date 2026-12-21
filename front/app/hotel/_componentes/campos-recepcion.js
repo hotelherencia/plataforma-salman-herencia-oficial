@@ -37,6 +37,7 @@ export function CampoDocumento({ tipo, numero, alCambiar, obligatorio = true }) 
  * Selector de habitación con disponibilidad real (#367, #360, #361): lista las
  * unidades libres en el rango según /hotel/oferta. `incluir` agrega la unidad
  * actual de la reserva (la oferta la excluye porque la ocupa la misma reserva).
+ * `alCambiar(id, unidad)` recibe además la unidad de la oferta (undefined si es la actual).
  */
 export function SelectorUnidad({ etiqueta = 'Habitación', inicio, fin, personas, valor, alCambiar, incluir }) {
   const [items, setItems] = useState([])
@@ -68,7 +69,7 @@ export function SelectorUnidad({ etiqueta = 'Habitación', inicio, fin, personas
   return (
     <label className="campo">
       <span className="campo-etiqueta">{etiqueta}</span>
-      <select className="entrada" value={valor || ''} onChange={(e) => alCambiar(e.target.value)}>
+      <select className="entrada" value={valor || ''} onChange={(e) => alCambiar(e.target.value, items.find((i) => i.habitacion_id === e.target.value))}>
         <option value="">{estado || 'Elige una habitación'}</option>
         {incluir && !items.some((i) => i.habitacion_id === incluir) && (
           <option value={incluir}>{incluir} (actual)</option>

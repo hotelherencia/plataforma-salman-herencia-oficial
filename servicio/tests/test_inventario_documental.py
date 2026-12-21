@@ -101,7 +101,7 @@ class InventarioDocumentalSiembraTest(unittest.TestCase):
     def test_precios_fijos_por_tipo(self):
         self.assertEqual(PRECIO_FIJO_POR_TIPO["single"], 47000)
         self.assertEqual(precio_fijo_referencial("doble"), 55000)
-        self.assertEqual(precio_fijo_referencial("matrimonial_mas_1"), 55000)
+        self.assertEqual(precio_fijo_referencial("matrimonial_mas_1"), 65000)
         self.assertEqual(precio_fijo_referencial("triple"), 65000)
 
 

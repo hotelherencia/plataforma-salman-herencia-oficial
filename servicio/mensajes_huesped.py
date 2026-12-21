@@ -82,7 +82,8 @@ def enmascarar(destino: str) -> str:
 
 
 def contacto_de_reserva(conexion: psycopg.Connection, reserva_id: str) -> dict:
-    """Correo y teléfono del titular; si faltan, los de la solicitud de la que nació la reserva."""
+    """Correo y teléfono del titular; si faltan, los de la solicitud de la que nació la reserva y, en un
+    grupo, los del titular del grupo (que puede no dormir en esta habitación)."""
     fila = conexion.execute(
         "SELECT h.correo, h.telefono FROM reserva_huespedes rh JOIN huespedes h ON h.id = rh.huesped_id "
         "WHERE rh.reserva_id = %s AND rh.rol = 'titular'", (reserva_id,),
@@ -95,6 +96,12 @@ def contacto_de_reserva(conexion: psycopg.Connection, reserva_id: str) -> dict:
         if sol:
             correo = correo or sol[0]
             telefono = telefono or sol[1]
+    if not correo and not telefono:
+        grupo = conexion.execute(
+            "SELECT h.correo, h.telefono FROM reservas r JOIN reservas_grupo g ON g.id = r.grupo_id "
+            "JOIN huespedes h ON h.id = g.huesped_titular_id WHERE r.id = %s", (reserva_id,),
+        ).fetchone()
+        correo, telefono = grupo or (None, None)
     return {"correo": correo or None, "telefono": canal_publico.telefono_e164(telefono) if telefono else None}
 
 

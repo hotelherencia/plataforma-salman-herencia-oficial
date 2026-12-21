@@ -293,23 +293,23 @@ try {
       await evidencia(page, 'hab-02-alta')
       return `${HAB_NUEVA} listada tras el alta`
     })
-    await caso('HAB-03', '/hotel/habitaciones', 'abrir mantenimiento con rango excluye de la oferta en esas fechas', 'administrador', 'oferta sin HAB-103 en el rango; al cerrar vuelve', async () => {
-      const fila = page.locator('.inventario-fila', { hasText: HAB_C })
-      await fila.getByRole('button', { name: 'Abrir mantenimiento' }).click()
-      // #349: el mantenimiento pide el rango; solo en él sale de la oferta.
-      const formulario = page.getByRole('form', { name: 'Abrir mantenimiento' })
+    await caso('HAB-03', '/hotel/habitaciones', 'retirar con rango excluye de la oferta en esas fechas', 'administrador', 'oferta sin HAB-103 en el rango; al reincorporar vuelve', async () => {
+      // El retiro por fechas de la ficha reemplaza al mantenimiento (2026-12-20).
+      await page.goto(`${FRONT}/hotel/habitaciones/${HAB_C}`)
+      const formulario = page.getByRole('form', { name: 'Retirar de operación' })
+      await formulario.getByRole('textbox', { name: 'Motivo' }).fill('pintura')
       await formulario.getByRole('textbox', { name: 'Desde' }).fill(EN_30_DIAS)
-      await formulario.getByRole('textbox', { name: /Hasta/ }).fill(EN_33_DIAS)
-      await formulario.getByRole('button', { name: 'Abrir mantenimiento' }).click()
+      await formulario.getByRole('textbox', { name: /Vuelve a la venta/ }).fill(EN_33_DIAS)
+      await formulario.getByRole('button', { name: 'Retirar de operación' }).click()
       await page.waitForTimeout(1800)
       let oferta = await api('GET', `/hotel/oferta?inicio=${EN_30_DIAS}&fin=${EN_33_DIAS}&personas=2`, { cookie: cookieAdmin })
       const ids = oferta.datos.oferta.map((u) => u.habitacion_id)
-      if (ids.includes(HAB_C)) throw new Error('HAB-103 sigue en oferta con mantenimiento abierto')
-      await fila.getByRole('button', { name: 'Cerrar mantenimiento' }).click()
+      if (ids.includes(HAB_C)) throw new Error('HAB-103 sigue en oferta pese al retiro')
+      await page.getByRole('button', { name: 'Reincorporar a la operación' }).click()
       await page.waitForTimeout(1800)
       oferta = await api('GET', `/hotel/oferta?inicio=${EN_30_DIAS}&fin=${EN_33_DIAS}&personas=2`, { cookie: cookieAdmin })
       if (!oferta.datos.oferta.map((u) => u.habitacion_id).includes(HAB_C)) throw new Error('HAB-103 no volvió a la oferta')
-      return 'oferta excluye/incluye según mantenimiento'
+      return 'oferta excluye/incluye según el retiro'
     })
     await page.close()
   }
@@ -356,6 +356,7 @@ try {
       await page.waitForTimeout(1200)
       await page.getByRole('combobox', { name: 'Habitación' }).selectOption(HAB_A)
       await page.getByRole('textbox', { name: 'Huésped' }).fill('Huésped Sintético')
+      await page.getByRole('textbox', { name: 'Correo' }).fill('huesped@example.test')
       await page.getByRole('textbox', { name: 'Número de documento' }).fill('11.111.111-1')
       const creada = await respuestaPost(page, '/hotel/reservas', () => page.getByRole('button', { name: 'Confirmar reserva' }).click())
       await page.waitForTimeout(2000)
@@ -511,7 +512,7 @@ try {
     if (r.estado !== 403) throw new Error(`${r.estado}`)
     return '403'
   })
-  await caso('EST-05', '/hotel/estadia', 'cancelación fuera de plazo carga la primera noche', 'recepcion', '409 (solo desde confirmada) + penalidad en otra', async () => {
+  await caso('EST-05', '/hotel/estadia', 'cancelación fuera de plazo carga la penalidad de la política', 'recepcion', '409 (solo desde confirmada) + penalidad en otra', async () => {
     // La reserva en estadía no se puede cancelar (409)…
     const r = await api('POST', `/hotel/reservas/${reservaId}/cancelacion`, { cookie: cookieRecepcion, clave: K('e2e-cancel-est'), cuerpo: {} })
     if (r.estado !== 409) throw new Error(`en_estadia cancelable: ${r.estado}`)
@@ -805,6 +806,7 @@ try {
     }))
     if (!pre.url.includes('/hotel/reserva') || !pre.habitacion || !pre.desde) throw new Error(`no precargó: ${JSON.stringify(pre)}`)
     await page.getByRole('textbox', { name: 'Huésped' }).fill('Flujo Precargado')
+    await page.getByRole('textbox', { name: 'Correo' }).fill('huesped@example.test')
     await page.getByRole('textbox', { name: 'Número de documento' }).fill('11.111.111-1')
     const creada = await respuestaPost(page, '/hotel/reservas', () => page.getByRole('button', { name: 'Confirmar reserva' }).click())
     await page.waitForTimeout(2000)

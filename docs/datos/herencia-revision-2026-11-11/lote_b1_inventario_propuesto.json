@@ -6,7 +6,7 @@
   "politica_carga": {
     "habitaciones": "insertar como fuera_de_servicio; sin tarifas; no oferta publica",
     "capacidad": "propuesta_desde_tipo; Matrimonial +1 marcada requiere verificacion R02",
-    "tarifas": "precios fijos referenciales dueño 2026-11-12; Single 47000 / Doble-matrimonial 55000 / Triple 65000; vigencia 2020-01-01→2099-12-31; TAR-07 sigue bloqueada (R01)",
+    "tarifas": "precios fijos referenciales dueño 2026-11-12; Single 47000 / Doble-matrimonial 55000 / Triple 65000 (Matrimonial +1 65000 desde decision del 2026-12-21); vigencia 2020-01-01→2099-12-31; TAR-07 sigue bloqueada (R01)",
     "cuadruple": "TAR-07 no crea habitacion fisica (R01)",
     "empresa": "requiere EMPRESA_TITULAR / EMP-HERENCIA-001"
   },
@@ -92,7 +92,8 @@
       "habitacion_id": "HAB-03",
       "numero": "3",
       "tipo_documental": "Doble",
-      "tipo_salman": "doble",
+      "tipo_salman": "matrimonial",
+      "correccion_tipo": "2026-12-20, según tabla del hotel: Matrimonial (tipo_documental conserva lo declarado en el ZIP)",
       "capacidad_propuesta": 2,
       "capacidad_requiere_verificacion": false,
       "capacidad_origen": "propuesta_desde_tipo_comercial",
@@ -100,7 +101,7 @@
       "motivo_fuera_de_servicio": "inventario documental 2026-11-11 pendiente verificación; sin tarifa activa",
       "en_oferta_publica": true,
       "tarifa_propuesta_por_tipo": {
-        "tarifa_id_documental": "TAR-04",
+        "tarifa_id_documental": "TAR-05",
         "monto_clp": 55000,
         "moneda": "CLP",
         "iva_incluido_declarado": true,
@@ -205,7 +206,8 @@
       "habitacion_id": "HAB-06",
       "numero": "6",
       "tipo_documental": "Matrimonial",
-      "tipo_salman": "matrimonial",
+      "tipo_salman": "doble",
+      "correccion_tipo": "2026-12-20, según tabla del hotel: Doble, 2 camas (tipo_documental conserva lo declarado en el ZIP)",
       "capacidad_propuesta": 2,
       "capacidad_requiere_verificacion": false,
       "capacidad_origen": "propuesta_desde_tipo_comercial",
@@ -213,7 +215,7 @@
       "motivo_fuera_de_servicio": "inventario documental 2026-11-11 pendiente verificación; sin tarifa activa",
       "en_oferta_publica": true,
       "tarifa_propuesta_por_tipo": {
-        "tarifa_id_documental": "TAR-05",
+        "tarifa_id_documental": "TAR-04",
         "monto_clp": 55000,
         "moneda": "CLP",
         "iva_incluido_declarado": true,
@@ -290,7 +292,7 @@
       "en_oferta_publica": true,
       "tarifa_propuesta_por_tipo": {
         "tarifa_id_documental": "TAR-05",
-        "monto_clp": 55000,
+        "monto_clp": 65000,
         "moneda": "CLP",
         "iva_incluido_declarado": true,
         "aprobada_2027": true,
@@ -299,7 +301,7 @@
         "canal_documental": "DIRECTO_FIJO_REFERENCIAL",
         "nota": "Precios fijos referenciales confirmados por dueño 2026-11-12: Single 47000; Doble/matrimonial 55000; Triple 65000. Vigencia todas las fechas.",
         "publicar_tarifa_activa": true,
-        "nota_extra": "tipo Matrimonial +1: base matrimonial documental; no publicar"
+        "nota_extra": "tipo Matrimonial +1: 65000 por noche desde 2026-12-21 (antes 55000)"
       },
       "condiciones_resumen": {
         "n_componentes": 26,
@@ -594,7 +596,7 @@
       "en_oferta_publica": true,
       "tarifa_propuesta_por_tipo": {
         "tarifa_id_documental": "TAR-05",
-        "monto_clp": 55000,
+        "monto_clp": 65000,
         "moneda": "CLP",
         "iva_incluido_declarado": true,
         "aprobada_2027": true,
@@ -603,7 +605,7 @@
         "canal_documental": "DIRECTO_FIJO_REFERENCIAL",
         "nota": "Precios fijos referenciales confirmados por dueño 2026-11-12: Single 47000; Doble/matrimonial 55000; Triple 65000. Vigencia todas las fechas.",
         "publicar_tarifa_activa": true,
-        "nota_extra": "tipo Matrimonial +1: base matrimonial documental; no publicar"
+        "nota_extra": "tipo Matrimonial +1: 65000 por noche desde 2026-12-21 (antes 55000)"
       },
       "condiciones_resumen": {
         "n_componentes": 26,

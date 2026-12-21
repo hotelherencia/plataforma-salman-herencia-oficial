@@ -11,9 +11,7 @@ import { Insignia, useContadorSolicitudes } from './hotel/_componentes/contador-
 
 /**
  * Marco de PLATAFORMA (capa Herencia): marca, empresa de la sesión y
- * selector de módulos. El módulo Hotel es el único operable; cafetería,
- * inmobiliaria y constructora están nombradas y cerradas en esta versión —
- * sin formularios ni fetch propio.
+ * selector de módulos. Solo se muestran los que operan; hoy, Hotel.
  * Presentación adaptada de «Dashboard Sidebar» de @arunjdass (21st.dev,
  * id 14941): navegación por grupos con rótulo, estado activo por borde y
  * sesión/cierre abajo. Vocabulario de esta capa: plataforma, módulo, sesión.
@@ -23,18 +21,6 @@ import { Insignia, useContadorSolicitudes } from './hotel/_componentes/contador-
  * todas las opciones agrupadas — sin arrastre de descubrimiento, activo
  * único y visible, y «Cerrar sesión» siempre accesible.
  */
-
-const MODULOS_CERRADOS = ['Cafetería', 'Inmobiliaria', 'Constructora']
-
-// Los módulos que aún no están disponibles se nombran en una sola línea
-// discreta, para no competir con las opciones que sí se usan a diario.
-function ProximosModulos() {
-  return (
-    <p className="nav-proximos">
-      Próximamente: {MODULOS_CERRADOS.join(' · ')}
-    </p>
-  )
-}
 
 export default function BarraNav() {
   const ruta = usePathname()
@@ -125,7 +111,6 @@ export default function BarraNav() {
               ))}
             </div>
           ))}
-          <ProximosModulos />
         </nav>
 
         <Link href="/cuenta" className={ruta === '/cuenta' ? 'nav-enlace nav-cuenta activo' : 'nav-enlace nav-cuenta'}>
@@ -188,7 +173,6 @@ export default function BarraNav() {
                 ))}
               </div>
             ))}
-            <ProximosModulos />
           </nav>
           <div className="menu-movil-pie">
             <Link href="/cuenta" onClick={cerrar} className={ruta === '/cuenta' ? 'nav-enlace nav-cuenta activo' : 'nav-enlace nav-cuenta'}>

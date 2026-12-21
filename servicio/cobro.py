@@ -222,7 +222,7 @@ def detalle_reserva(conexion: psycopg.Connection, hotel, empresa_id: str, reserv
         "SELECT r.id, r.habitacion_id, h.tipo, r.inicio, r.fin, r.huesped_nombre, r.huesped_documento, r.estado, "
         "r.tarifa_noche_aceptada_clp, r.creado_en, r.personas, r.total_aceptado_clp, r.canal, r.adultos, r.ninos, "
         "r.grupo_id, r.titular_aloja, r.convenio_id, c.nombre, r.cliente_id, r.tarifa_lista_clp, "
-        "r.diferencia_convenio_clp, r.es_huesped_provisorio "
+        "r.diferencia_convenio_clp, r.es_huesped_provisorio, h.capacidad "
         "FROM reservas r JOIN habitaciones h ON h.id = r.habitacion_id "
         "LEFT JOIN convenios_tarifarios c ON c.id = r.convenio_id "
         "WHERE r.id = %s",
@@ -238,6 +238,7 @@ def detalle_reserva(conexion: psycopg.Connection, hotel, empresa_id: str, reserv
         "reserva_id": r[0],
         "habitacion_id": r[1],
         "tipo_habitacion": r[2],
+        "capacidad_habitacion": r[23],
         "inicio": r[3].isoformat(),
         "fin": r[4].isoformat(),
         "noches": (r[4] - r[3]).days,
@@ -286,6 +287,12 @@ def detalle_reserva(conexion: psycopg.Connection, hotel, empresa_id: str, reserv
         ],
         "cuenta": {"cargos_netos_clp": neto, "pagado_clp": pagado, "saldo_clp": neto - pagado},
         "liquidacion": None,
+        # Cuánto costaría cancelar ahora (null si ya no se puede cancelar).
+        "cancelacion": hotel_sql.costo_de_cancelar(conexion, reserva_id, hotel_sql.ahora())
+        if r[7] == "confirmada" else None,
+        # Cuánto se cobraría al registrar «No llegó» (null hasta el día siguiente a la Llegada).
+        "no_llego": hotel_sql.costo_de_no_llegar(conexion, reserva_id, hotel_sql.ahora())
+        if r[7] == "confirmada" else None,
         "reasignaciones": [
             {"desde_habitacion_id": a[0], "hacia_habitacion_id": a[1], "motivo": a[2], "actor": a[3],
              "registrado_en": a[4].isoformat()}

@@ -14,17 +14,20 @@ import {
   useClaveOperacion,
   useSesion,
 } from '../../../../lib/api'
+import { LimpiarMensajes } from '../../_componentes/limpiar-mensajes'
 import { esAdminHotel, gestionaRecepcion } from '../../../../lib/roles'
 import { Checklists } from '../../_componentes/checklists'
 import { ListaIncidencias, ReporteIncidencia } from '../../_componentes/incidencias'
 import { etiquetaOrigen, rangoNoches } from '../../../../lib/tipos'
 import { fechaATexto, fechaHora, plural } from '../../../../lib/formato'
+import { cuerpoRetiro, hoyLocal, retiroPorFechas, textoRetiro, validarRetiro } from '../../../../lib/retiro'
 
 /**
  * Ficha de la habitación (spec-hotel-operacion-v1 §2.3–2.6). Muestra lo que
  * devuelve GET /hotel/habitaciones/{id}; las acciones de la administración
- * del hotel (editar tipo/capacidad, retirar o reincorporar) van a la API con
- * su propia clave de idempotencia. El precio NO se edita aquí (entrega 1A.2):
+ * del hotel (retirar, con o sin fecha de vuelta, y reincorporar) van a la API con
+ * su propia clave de idempotencia. Tipo y capacidad solo se
+ * muestran (2026-12-20). El precio NO se edita aquí (entrega 1A.2):
  * se muestra el de hoy, su origen y las excepciones que la alcanzan, con un
  * enlace al único mantenedor de precios (/hotel/tipos).
  */
@@ -34,6 +37,7 @@ const ETIQUETA_ESTADO = {
   en_estadia: 'en estadía',
   finalizada: 'finalizada',
   cancelada: 'cancelada',
+  no_llego: 'no llegó',
 }
 
 export default function FichaHabitacion() {
@@ -45,12 +49,10 @@ export default function FichaHabitacion() {
   const [versionIncidencias, setVersionIncidencias] = useState(0)
   const gestiona = sesion.fase === 'ok' && gestionaRecepcion(sesion.usuario.rol)
   const [errorCarga, setErrorCarga] = useState('')
-  const [edicion, setEdicion] = useState({ tipo: '', capacidad: '' })
-  const [motivo, setMotivo] = useState('')
+  const [retiro, setRetiro] = useState({ motivo: '', desde: hoyLocal(), hasta: '' })
   const [salida, setSalida] = useState(null)
   const [error, setError] = useState('')
   const [vigentes, setVigentes] = useState([])
-  const [claveEdicion, renovarEdicion] = useClaveOperacion()
   const [claveServicio, renovarServicio] = useClaveOperacion()
 
   const cargar = useCallback(async () => {
@@ -61,7 +63,6 @@ export default function FichaHabitacion() {
         return
       }
       setFicha(r.datos)
-      setEdicion({ tipo: r.datos.tipo, capacidad: r.datos.capacidad })
     } catch {
       setErrorCarga('No se pudo conectar con el servidor. Intenta nuevamente en unos minutos.')
     }
@@ -92,24 +93,28 @@ export default function FichaHabitacion() {
     }
   }
 
-  const guardarEdicion = (e) =>
-    enviar(
-      e,
-      `/hotel/habitaciones/${encodeURIComponent(habitacionId)}`,
-      { metodo: 'PUT', cuerpo: { tipo: edicion.tipo, capacidad: Number(edicion.capacidad) }, claveIdempotencia: claveEdicion },
-      renovarEdicion
-    )
-
-  const cambiarServicio = (e, enServicio) =>
-    enviar(
+  const cambiarServicio = (e, enServicio) => {
+    const invalido = enServicio ? null : validarRetiro(retiro)
+    if (invalido) {
+      e.preventDefault()
+      setSalida(null)
+      setVigentes([])
+      setError(invalido)
+      return undefined
+    }
+    return enviar(
       e,
       `/hotel/habitaciones/${encodeURIComponent(habitacionId)}/servicio`,
-      { metodo: 'POST', cuerpo: enServicio ? { en_servicio: true } : { en_servicio: false, motivo }, claveIdempotencia: claveServicio },
+      { metodo: 'POST', cuerpo: enServicio ? { en_servicio: true } : cuerpoRetiro(retiro), claveIdempotencia: claveServicio },
       () => {
         renovarServicio()
-        setMotivo('')
+        setRetiro({ motivo: '', desde: hoyLocal(), hasta: '' })
       }
     )
+  }
+
+  const porFechas = retiroPorFechas(ficha)
+  const retirada = ficha && (!ficha.en_servicio || porFechas)
 
   return (
     <MarcoHotel titulo={`Habitación ${habitacionId}`}>
@@ -134,13 +139,17 @@ export default function FichaHabitacion() {
                     {' '}desde {ficha.fuera_de_servicio_desde?.slice(0, 10)} — motivo: {ficha.motivo_fuera_de_servicio}
                   </span>
                 )}
+                {ficha.en_servicio && porFechas && (
+                  <span className="ficha-motivo">
+                    {' '}{porFechas.programado ? 'retiro programado' : 'retirada'} {textoRetiro(porFechas)}
+                    {porFechas.motivo ? ` — motivo: ${porFechas.motivo}` : ''}
+                  </span>
+                )}
               </dd>
               <dt>Preparación</dt>
               <dd>
                 <span className={`reserva-estado preparacion-${ficha.estado_preparacion}`}>{ficha.estado_preparacion}</span>
               </dd>
-              <dt>Mantenimiento</dt>
-              <dd>{ficha.mantenimiento ? 'abierto (fuera del cupo)' : 'no'}</dd>
               <dt>Precio hoy</dt>
               <dd>
                 {ficha.tarifa_vigente_hoy_clp ? `${clp(ficha.tarifa_vigente_hoy_clp)}/noche (IVA incl.)` : 'sin precio hoy: no se ofrece'}
@@ -159,38 +168,30 @@ export default function FichaHabitacion() {
 
           {esAdmin && (
             <>
-              <section className="tarjeta" aria-label="Editar datos">
-                <h2>Editar datos</h2>
-                <p className="nota-clave">
-                  Se pueden cambiar tipo y capacidad aunque haya reservas: las reservas existentes no cambian (conservan
-                  fechas, estado y precio aceptado). El identificador no se puede cambiar. La reserva no guarda la cantidad
-                  de personas, así que bajar la capacidad no se valida contra reservas futuras.
-                </p>
-                <form className="formulario" onSubmit={guardarEdicion}>
-                  <Campo etiqueta="Tipo" value={edicion.tipo} onChange={(e) => setEdicion({ ...edicion, tipo: e.target.value })} />
-                  <Campo etiqueta="Capacidad" type="number" min="1" max="30" value={edicion.capacidad} onChange={(e) => setEdicion({ ...edicion, capacidad: e.target.value })} />
-                  <button type="submit" className="boton-primario">Guardar cambios</button>
-                </form>
-                <span className="nota-clave nota-idempotencia" aria-hidden="true"><code>{claveEdicion}</code></span>
-              </section>
-
               <section className="tarjeta" aria-label="Servicio">
-                <h2>{ficha.en_servicio ? 'Retirar de operación' : 'Reincorporar a la operación'}</h2>
-                {ficha.en_servicio ? (
+                <h2>{retirada ? 'Reincorporar a la operación' : 'Retirar de operación'}</h2>
+                {retirada ? (
+                  <form className="formulario" onSubmit={(e) => cambiarServicio(e, true)} aria-label="Reincorporar a la operación">
+                    <p className="nota-clave">
+                      {ficha.en_servicio
+                        ? `${porFechas.programado ? 'Retiro programado' : 'Retirada'} ${textoRetiro(porFechas)}. Si la reincorporas ahora, esas fechas quedan libres para la venta.`
+                        : 'Está retirada sin fecha de vuelta: no se ofrece hasta que la reincorpores.'}
+                    </p>
+                    <button type="submit" className="boton-primario">Reincorporar a la operación</button>
+                  </form>
+                ) : (
                   <>
                     <p className="nota-chica">
-                      Baja lógica: la habitación queda fuera de servicio y deja de ofrecerse, pero su historial de reservas,
-                      cargos y pagos se preserva.
+                      Para arreglos, pintura o cierres. Con fecha de vuelta, la habitación deja de venderse solo en esos días
+                      y vuelve sola; sin fecha, queda retirada hasta que la reincorpores. Su historial se conserva.
                     </p>
-                    <form className="formulario" onSubmit={(e) => cambiarServicio(e, false)}>
-                      <Campo etiqueta="Motivo" value={motivo} placeholder="p. ej. remodelación del baño" onChange={(e) => setMotivo(e.target.value)} />
+                    <form className="formulario" onSubmit={(e) => cambiarServicio(e, false)} aria-label="Retirar de operación">
+                      <Campo etiqueta="Motivo" value={retiro.motivo} maxLength={200} placeholder="p. ej. remodelación del baño" onChange={(e) => setRetiro({ ...retiro, motivo: e.target.value })} />
+                      <Campo etiqueta="Desde" type="date" value={retiro.desde} onChange={(e) => setRetiro({ ...retiro, desde: e.target.value })} />
+                      <Campo etiqueta="Vuelve a la venta (opcional)" type="date" value={retiro.hasta} onChange={(e) => setRetiro({ ...retiro, hasta: e.target.value })} />
                       <button type="submit" className="boton-secundario">Retirar de operación</button>
                     </form>
                   </>
-                ) : (
-                  <form className="formulario" onSubmit={(e) => cambiarServicio(e, true)}>
-                    <button type="submit" className="boton-primario">Reincorporar a la operación</button>
-                  </form>
                 )}
                 <span className="nota-clave nota-idempotencia" aria-hidden="true"><code>{claveServicio}</code></span>
               </section>
@@ -212,8 +213,8 @@ export default function FichaHabitacion() {
               )}
             </div>
           )}
-          <button onClick={() => { setSalida(null); setError(''); setVigentes([]); renovarEdicion(); renovarServicio() }} className="boton-secundario">Nueva operación</button>
           <SalidaJson datos={salida} />
+          <LimpiarMensajes visible={Boolean(salida || error)} alLimpiar={() => { setSalida(null); setError(''); setVigentes([]) }} />
 
           <section className="tarjeta" aria-label="Precio y excepciones por fecha">
             <h2>Precio y excepciones por fecha</h2>
@@ -312,7 +313,7 @@ export default function FichaHabitacion() {
           </section>
 
           <section className="tarjeta" aria-label="Tareas">
-            <h2>Tareas de limpieza y mantenimiento</h2>
+            <h2>Tareas de la habitación</h2>
             {ficha.tareas.length === 0 ? (
               <p className="estado estado-vacio">Sin tareas registradas.</p>
             ) : (

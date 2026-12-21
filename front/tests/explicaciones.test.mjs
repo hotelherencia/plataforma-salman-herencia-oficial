@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { AUN_NO_DISPONIBLES, EXPLICACIONES } from '../lib/explicaciones.js'
+import { EXPLICACIONES } from '../lib/explicaciones.js'
 
 const raiz = new URL('..', import.meta.url).pathname
 const leer = (p) => readFileSync(join(raiz, p), 'utf8')
@@ -50,7 +50,6 @@ const PROHIBIDO = [
 test('explicaciones sin identificadores internos ni jerga en inglés', () => {
   const textos = [
     ...Object.entries(EXPLICACIONES).flatMap(([clave, e]) => CAMPOS.map((c) => [`${clave}.${c}`, e[c]])),
-    ...AUN_NO_DISPONIBLES.flatMap((i) => [[i.nombre, i.nombre], [i.nombre, i.texto]]),
   ]
   for (const [donde, texto] of textos) {
     for (const [re, motivo] of PROHIBIDO) assert.doesNotMatch(texto, re, `${donde}: ${motivo}`)
@@ -58,7 +57,7 @@ test('explicaciones sin identificadores internos ni jerga en inglés', () => {
 })
 
 test('ADR y RevPAR se nombran una sola vez, entre paréntesis, junto a su nombre en castellano', () => {
-  const todo = JSON.stringify(EXPLICACIONES) + JSON.stringify(AUN_NO_DISPONIBLES)
+  const todo = JSON.stringify(EXPLICACIONES)
   assert.equal((todo.match(/\(ADR\)/g) || []).length, 1)
   assert.equal((todo.match(/\(RevPAR\)/g) || []).length, 1)
   assert.equal((todo.match(/\bADR\b/g) || []).length, 1)

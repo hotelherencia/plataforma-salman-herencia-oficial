@@ -19,7 +19,9 @@ class TopeClienteTest(CanalPublicoBaseTest):
             conexion.commit()
 
     def solicitar(self, contacto, clave=None):
-        cuerpo = self.cuerpo_solicitud() | {"huesped_contacto": contacto}
+        # El RUT o pasaporte es obligatorio en la solicitud pública; el tope se cuenta por correo/teléfono.
+        con_doc = contacto if "Doc:" in contacto else f"{contacto} · Doc: 12.345.678-5"
+        cuerpo = self.cuerpo_solicitud() | {"huesped_contacto": con_doc}
         return self.anonima.post("/publico/solicitudes", json=cuerpo,
                                  headers={"Idempotency-Key": clave or f"t-{uuid.uuid4().hex[:10]}"})
 

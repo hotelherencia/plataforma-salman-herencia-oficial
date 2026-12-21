@@ -185,7 +185,7 @@ try {
     await evidencia(page, 'pub-02-sin-cupo')
     await ctx.close()
     const directo = await api('POST', '/publico/solicitudes', {
-      cuerpo: { habitacion_id: HAB, inicio: EN_5, fin: EN_7, personas: 2, huesped_nombre: 'X', huesped_contacto: 'x@x.test' },
+      cuerpo: { habitacion_id: HAB, inicio: EN_5, fin: EN_7, personas: 2, huesped_nombre: 'X', huesped_contacto: 'x@x.test · Doc: 12.345.678-5' },
       clave: K('pub-02'),
     })
     esperar(directo.estado === 409, `POST directo: ${directo.estado}`)
@@ -286,7 +286,7 @@ try {
   // ---------- BAN-01: rechazo con motivo ----------
   await caso('BAN-01', '/hotel/solicitudes', 'recepción rechaza con motivo; la conversión posterior es 409', 'recepcion', 'estado rechazada + motivo; convertir → 409', async () => {
     const creada = await api('POST', '/publico/solicitudes', {
-      cuerpo: { habitacion_id: HAB, inicio: sumarDias(HOY, 9), fin: sumarDias(HOY, 11), personas: 2, huesped_nombre: 'Rechazado E2E', huesped_contacto: 'r@x.test' },
+      cuerpo: { habitacion_id: HAB, inicio: sumarDias(HOY, 9), fin: sumarDias(HOY, 11), personas: 2, huesped_nombre: 'Rechazado E2E', huesped_contacto: 'r@x.test · Doc: 12.345.678-5' },
       clave: K('ban-01'),
     })
     esperar(creada.estado === 201, `solicitud: ${creada.estado} ${JSON.stringify(creada.datos)}`)

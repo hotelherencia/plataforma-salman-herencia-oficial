@@ -60,7 +60,7 @@ class CancelacionEstadiaTest(unittest.TestCase):
         with psycopg.connect(URL_TEST) as conexion:
             exigir_base_libre(conexion)
             conexion.execute(
-                "TRUNCATE auditoria, tareas_operativas, claves_idempotencia, "
+                "TRUNCATE politicas_hotel, auditoria, tareas_operativas, claves_idempotencia, "
                 "liquidaciones, efectos_nucleo, pagos, cargos, reservas, tarifas, sesiones, "
                 "usuarios, habitaciones RESTART IDENTITY CASCADE"
             )
@@ -157,11 +157,11 @@ class CancelacionEstadiaTest(unittest.TestCase):
         detalle = self.cliente.get(f"/hotel/reservas/{rid}").json()
         self.assertEqual(detalle["estado"], "cancelada")
         reversos = [c for c in detalle["cargos"] if c["tipo"] == "reverso"]
-        penalidades = [c for c in detalle["cargos"] if c["tipo"] == "cargo" and "primera noche" in c["concepto"]]
+        penalidades = [c for c in detalle["cargos"] if c["tipo"] == "cargo" and "fuera de plazo" in c["concepto"]]
         self.assertEqual(len(reversos), 1, f"Reversos duplicados: {detalle['cargos']}")  # solo el minibar
         self.assertEqual(len(penalidades), 1, f"Penalidades duplicadas: {detalle['cargos']}")
-        # Neto = 0 (minibar reversado) + 50.000 (1 noche de penalidad) = 50.000
-        self.assertEqual(detalle["cuenta"]["cargos_netos_clp"], 50_000)
+        # Neto = 0 (minibar reversado) + 100.000 (penalidad: 100 % de 2 noches) = 100.000
+        self.assertEqual(detalle["cuenta"]["cargos_netos_clp"], 100_000)
 
         with psycopg.connect(URL_TEST) as conexion:
             exigir_base_libre(conexion)
@@ -202,10 +202,10 @@ class CancelacionEstadiaTest(unittest.TestCase):
 
         detalle = self.cliente.get(f"/hotel/reservas/{rid}").json()
         reversos = [c for c in detalle["cargos"] if c["tipo"] == "reverso"]
-        penalidades = [c for c in detalle["cargos"] if c["tipo"] == "cargo" and "primera noche" in c["concepto"]]
+        penalidades = [c for c in detalle["cargos"] if c["tipo"] == "cargo" and "fuera de plazo" in c["concepto"]]
         self.assertEqual(len(reversos), 0)  # nada que reversar: la cuenta nació vacía
         self.assertEqual(len(penalidades), 1)
-        self.assertEqual(detalle["cuenta"]["cargos_netos_clp"], 50_000)
+        self.assertEqual(detalle["cuenta"]["cargos_netos_clp"], 100_000)
 
     def test_carrera_entre_cancelacion_y_cargo_no_deja_cargo_huerfano_en_cancelada(self):
         """Si un cargo y una cancelación compiten sobre la misma reserva, la

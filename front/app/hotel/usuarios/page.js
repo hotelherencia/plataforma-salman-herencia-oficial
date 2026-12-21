@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { api, alRechazar, mensajeDeError, MarcoHotel, SalidaJson, Campo, CampoClave, CampoSelect, useClaveOperacion, useSesion } from '../../../lib/api'
+import { LimpiarMensajes } from '../_componentes/limpiar-mensajes'
 import { ListaUsuarios, UsuariosVacios } from '../../hotel/_componentes/lista-usuarios'
 import { ETIQUETAS_ROL, ROLES, apruebaCambiosDeRol, esAdminPlataforma } from '../../../lib/roles'
 import { useMensajes } from '../../_componentes/centro-mensajes'
@@ -242,9 +243,9 @@ export default function Usuarios() {
         </form>
         <span className="nota-clave nota-idempotencia" aria-hidden="true"><code>{claveBaja}</code></span>
       </section>
-      <button onClick={() => { setSalida(null); setError(''); renovarClaveAlta(); renovarClaveCambio(); renovarClaveRevocacion(); renovarClaveBaja() }} className="boton-secundario">Nueva operación</button>
       {error && <p role="alert" className="alerta">{error}</p>}
       <SalidaJson datos={salida} />
+      <LimpiarMensajes visible={Boolean(salida || error)} alLimpiar={() => { setSalida(null); setError('') }} />
     </MarcoHotel>
   )
 }

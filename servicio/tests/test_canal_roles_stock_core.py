@@ -89,7 +89,7 @@ class CanalRolesStockCoreTest(unittest.TestCase):
                 "fin": fin,
                 "personas": 2,
                 "huesped_nombre": "Diego Paredes",
-                "huesped_contacto": "diego@ejemplo.cl",
+                "huesped_contacto": "diego@ejemplo.cl · Doc: 12.345.678-5",
             },
         )
         self.assertEqual(sol.status_code, 201, sol.text)

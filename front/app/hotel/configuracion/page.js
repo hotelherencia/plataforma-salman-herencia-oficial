@@ -275,6 +275,9 @@ function Cancelacion({ cuerpo, setRuta, puedeEditar }) {
             <option value="porcentaje">Porcentaje</option>
             <option value="monto">Monto fijo (CLP)</option>
           </CampoSelect>
+          {(ns.penalidad_tipo === 'porcentaje' || ns.penalidad_tipo === 'monto') && (
+            <Campo id="ns-valor" etiqueta={ns.penalidad_tipo === 'porcentaje' ? 'Porcentaje' : 'Monto CLP'} type="number" min="0" value={ns.penalidad_valor ?? ''} disabled={ro} onChange={(e) => setRuta('no_show.penalidad_valor', e.target.value === '' ? null : Number(e.target.value))} />
+          )}
           <SelectConfirmacion id="conf-ns" valor={ns.confirmacion} onChange={(v) => setRuta('no_show.confirmacion', v)} />
         </div>
         <Campo id="texto-ns" etiqueta="Texto visible (opcional)" value={ns.texto_visible || ''} disabled={ro} onChange={(e) => setRuta('no_show.texto_visible', e.target.value || null)} />

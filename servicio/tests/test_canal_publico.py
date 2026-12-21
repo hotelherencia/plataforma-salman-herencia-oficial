@@ -20,6 +20,7 @@ from servicio import seguridad
 from servicio.tests.aislamiento import exigir_base_libre
 from servicio.aplicacion import crear_app
 from servicio.configuracion import Configuracion
+from servicio.reservas import ESTABLECIMIENTO_SINTETICO
 
 URL_TEST = os.environ.get(
     "DATABASE_URL_TEST", "postgresql://plataforma:plataforma@127.0.0.1:5432/plataforma_test"
@@ -100,7 +101,7 @@ class CanalPublicoBaseTest(unittest.TestCase):
         destino = {"habitacion_id": habitacion} if habitacion else {"tipo": tipo}
         return {
             **destino, "inicio": inicio, "fin": fin, "personas": personas,
-            "huesped_nombre": "Visitante Sintético", "huesped_contacto": "visitante@example.test",
+            "huesped_nombre": "Visitante Sintético", "huesped_contacto": "visitante@example.test · Doc: 12.345.678-5",
         }
 
     def tarifa_102(self):
@@ -327,19 +328,37 @@ class SolicitudesPublicasTest(CanalPublicoBaseTest):
             429,
         )
 
-    def test_cp28b_flujo_unico_sin_documento_en_solicitud_publica(self):
-        """#414: la solicitud pública se acepta con correo y teléfono sin RUT/pasaporte."""
-        cuerpo = {
-            **self.cuerpo_solicitud(),
-            "huesped_nombre": "Visitante Flujo Único",
-            "huesped_contacto": "unico@example.test · Tel: +56 9 8765 4321",
-        }
-        r = self.anonima.post("/publico/solicitudes", json=cuerpo, headers={"Idempotency-Key": self.clave()})
-        self.assertEqual(r.status_code, 201, r.text)
-        datos = r.json()
-        self.assertEqual(datos["estado"], "recibida")
-        self.assertEqual(datos["huesped_contacto"], "unico@example.test · Tel: +56 9 8765 4321")
+    def test_cp28b_documento_obligatorio_en_solicitud_publica(self):
+        """El RUT o pasaporte del titular es obligatorio (reemplaza la regla #414, que lo dejaba opcional):
+        sin documento o con uno inválido → 422 y nada persiste; RUT y pasaporte válidos se guardan normalizados."""
+        base = {**self.cuerpo_solicitud(), "huesped_nombre": "Visitante Documento"}
+        for contacto in (
+            "unico@example.test · Tel: +56 9 8765 4321",              # sin documento
+            "unico@example.test · Tel: +56 9 8765 4321 · Doc: ",      # vacío
+            "unico@example.test · Tel: +56 9 8765 4321 · Doc: 12.345.678-4",  # dígito verificador malo
+            "unico@example.test · Tel: +56 9 8765 4321 · Doc: A1-2",  # ni RUT ni pasaporte
+        ):
+            r = self.anonima.post("/publico/solicitudes", json={**base, "huesped_contacto": contacto},
+                                  headers={"Idempotency-Key": self.clave()})
+            self.assertEqual(r.status_code, 422, f"{contacto}: {r.text}")
+            self.assertRegex(r.text, "RUT o pasaporte")
+        self.assertEqual(self.select("SELECT count(*) FROM solicitudes"), [(0,)])
 
+        r = self.anonima.post("/publico/solicitudes", json={
+            **base, "huesped_contacto": "unico@example.test · Tel: +56 9 8765 4321 · Doc: 123456785"},
+            headers={"Idempotency-Key": self.clave()})
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(r.json()["huesped_documento"], "12.345.678-5")
+
+        clave = self.clave()
+        cuerpo = {**base, "huesped_contacto": "otro@example.test · Tel: +56 9 8765 4322 · Doc: ab123456"}
+        r = self.anonima.post("/publico/solicitudes", json=cuerpo, headers={"Idempotency-Key": clave})
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(r.json()["huesped_documento"], "AB123456")
+        # Reintento idempotente con el mismo cuerpo: devuelve la misma solicitud.
+        r2 = self.anonima.post("/publico/solicitudes", json=cuerpo, headers={"Idempotency-Key": clave})
+        self.assertEqual(r2.status_code, 200, r2.text)
+        self.assertEqual(r2.json()["solicitud_id"], r.json()["solicitud_id"])
 
     def test_cp29_reintento_con_misma_clave_no_reexige_captcha(self):
         """fix-forms: /reservar reintenta con la misma Idempotency-Key tras un
@@ -528,3 +547,125 @@ class SolicitudPorTipoTest(CanalPublicoBaseTest):
         r = self.cliente.post(f"/hotel/solicitudes/{sid}/conversion", headers={"Idempotency-Key": self.clave()})
         self.assertEqual(r.status_code, 201, r.text)
         self.assertEqual(r.json()["habitacion_id"], "HAB-SINT-102")
+
+
+class EscalonamientoPorHuespedesTest(CanalPublicoBaseTest):
+    """A 1 y 2 huéspedes el canal público ofrece primero la pieza menor:
+    1 → Single, si no Doble, Matrimonial, Matrimonial + 1 y Triple (una a la vez);
+    2 → Doble y Matrimonial, si no Matrimonial + 1 y luego Triple.
+    Con 3 o más no se filtra, y recepción (/hotel/oferta) ve todas las piezas."""
+
+    TIPOS = (("single", 1), ("doble", 2), ("matrimonial", 2), ("matrimonial_mas_1", 3), ("triple", 3))
+
+    def setUp(self):
+        super().setUp()
+        with psycopg.connect(URL_TEST) as conexion:
+            exigir_base_libre(conexion)
+            # Solo las piezas de esta prueba, una por tipo y con tarifa.
+            conexion.execute("DELETE FROM excepciones_precio")
+            conexion.execute("DELETE FROM habitaciones")
+            for tipo, capacidad in self.TIPOS:
+                conexion.execute(
+                    "INSERT INTO habitaciones (id, establecimiento_id, tipo, capacidad) "
+                    "VALUES (%s, %s, %s, %s)",
+                    (self.unidad(tipo), ESTABLECIMIENTO_SINTETICO, tipo, capacidad),
+                )
+                conexion.execute(
+                    "INSERT INTO excepciones_precio (id, habitacion_id, fecha_desde, fecha_hasta, precio_clp) "
+                    "VALUES (%s, %s, '2026-01-01', '2027-12-31', 50000)",
+                    (f"TAR-{tipo}", self.unidad(tipo)),
+                )
+            conexion.commit()
+
+    @staticmethod
+    def unidad(tipo):
+        return f"HAB-ESC-{tipo.upper()}"
+
+    def sin_cupo(self, *tipos):
+        """Saca de la venta las piezas de esos tipos (fuera de servicio)."""
+        for tipo in tipos:
+            r = self.cliente.post(
+                f"/hotel/habitaciones/{self.unidad(tipo)}/mantenimiento",
+                json={"abierto": True, "desde": str(MANANA), "hasta": str(EN_3)},
+                headers={"Idempotency-Key": self.clave()},
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+
+    def tipos_publicos(self, personas):
+        r = self.anonima.get(
+            "/publico/disponibilidad", params={"inicio": str(MANANA), "fin": str(EN_3), "personas": personas}
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        return sorted({item["tipo"] for item in r.json()["oferta"]})
+
+    def test_esc01_una_persona_ve_solo_single_y_luego_cada_tipo_en_orden(self):
+        self.assertEqual(self.tipos_publicos(1), ["single"])
+        orden = ["single", "doble", "matrimonial", "matrimonial_mas_1", "triple"]
+        for i, tipo in enumerate(orden[:-1]):
+            self.sin_cupo(tipo)
+            self.assertEqual(self.tipos_publicos(1), [orden[i + 1]], f"sin {orden[:i + 1]}")
+        self.sin_cupo("triple")
+        self.assertEqual(self.tipos_publicos(1), [])
+
+    def test_esc02_dos_personas_ven_doble_y_matrimonial_y_luego_las_de_tres(self):
+        self.assertEqual(self.tipos_publicos(2), ["doble", "matrimonial"])
+        self.sin_cupo("doble")
+        self.assertEqual(self.tipos_publicos(2), ["matrimonial"])
+        self.sin_cupo("matrimonial")
+        self.assertEqual(self.tipos_publicos(2), ["matrimonial_mas_1"])
+        self.sin_cupo("matrimonial_mas_1")
+        self.assertEqual(self.tipos_publicos(2), ["triple"])
+
+    def test_esc03_tres_personas_sin_filtro_y_recepcion_ve_todo(self):
+        self.assertEqual(self.tipos_publicos(3), ["matrimonial_mas_1", "triple"])
+        interna = self.cliente.get(
+            "/hotel/oferta", params={"inicio": str(MANANA), "fin": str(EN_3), "personas": 1}
+        )
+        self.assertEqual(interna.status_code, 200, interna.text)
+        self.assertEqual(
+            sorted({i["tipo"] for i in interna.json()["oferta"]}),
+            ["doble", "matrimonial", "matrimonial_mas_1", "single", "triple"],
+        )
+
+    def test_esc06_cuatro_personas_no_caben_en_una_habitacion(self):
+        """Con 4 o más no se ofrece ninguna: el front explica el tope y recepción arma varias habitaciones."""
+        r = self.anonima.get(
+            "/publico/disponibilidad", params={"inicio": str(MANANA), "fin": str(EN_3), "personas": 4}
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()["oferta"], r.json()["capacidad_maxima_habitacion"]), ([], 3))
+        r = self.anonima.post(
+            "/publico/solicitudes", json=self.cuerpo_solicitud(tipo="matrimonial_mas_1", personas=4),
+            headers={"Idempotency-Key": self.clave()},
+        )
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertEqual(self.select("SELECT count(*) FROM solicitudes"), [(0,)])
+
+    def test_esc04_solicitud_de_tipo_no_ofrecido_409_y_nada_persiste(self):
+        r = self.anonima.post(
+            "/publico/solicitudes", json=self.cuerpo_solicitud(tipo="triple", personas=1),
+            headers={"Idempotency-Key": self.clave()},
+        )
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn("Single", r.text)
+        self.assertNotIn("HAB-", r.text)
+        self.assertEqual(self.select("SELECT count(*) FROM solicitudes"), [(0,)])
+        # El tipo ofrecido sí se acepta.
+        self.crear_solicitud(tipo="single", personas=1)
+
+    def test_esc05_reintento_idempotente_vale_aunque_cambie_el_escalon(self):
+        # Sin Single, a 1 persona se le ofrece la Doble y la solicitud se crea.
+        self.sin_cupo("single")
+        clave = self.clave()
+        sid = self.crear_solicitud(tipo="doble", personas=1, clave=clave)
+        # Vuelve a haber Single (fin del mantenimiento): el reintento devuelve la original.
+        with psycopg.connect(URL_TEST) as conexion:
+            conexion.execute("UPDATE habitaciones SET mantenimiento = false WHERE id = %s", (self.unidad("single"),))
+            conexion.commit()
+        self.assertEqual(self.tipos_publicos(1), ["single"])
+        r = self.anonima.post(
+            "/publico/solicitudes", json=self.cuerpo_solicitud(tipo="doble", personas=1),
+            headers={"Idempotency-Key": clave},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["solicitud_id"], sid)

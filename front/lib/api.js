@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { traducirDetalle, traducirFormula, traducirValidacion } from './mensajes.js'
 import { fechaATexto, fechaDesdeTexto, mascaraFecha, plural } from './formato.js'
 import { etiquetaRol } from './roles.js'
+import { textoCerrada } from './cancelacion.js'
 
 // Contención: si el build no inyecta API_BASE_URL, el proxy same-origin /api
 // es el contrato de producción (Vercel → Railway). Vacío rompía /sesion.
@@ -123,9 +124,9 @@ export function useSesion() {
 /**
  * Clave de idempotencia estable (spec-front-v1 «Idempotencia en el cliente»):
  * nace al montar el formulario, se muestra antes del primer envío, sobrevive
- * errores de red y 4xx/5xx, y solo se reemplaza tras un 2xx (o con
- * «Nueva operación»). Si el usuario cambia el cuerpo y reintenta con la clave
- * vieja, la API responde 409 y la clave se conserva: no se acuña en silencio.
+ * errores de red y 5xx, y se reemplaza tras un 2xx o un rechazo 4xx (ver
+ * alRechazar). «Limpiar mensajes» no la cambia. Si el usuario cambia el cuerpo
+ * y reintenta con la clave vieja, la API responde 409 y la pantalla lo muestra.
  */
 export function useClaveOperacion() {
   const [clave, setClave] = useState(() => crypto.randomUUID())
@@ -263,7 +264,7 @@ export function resumenConfirmacion(datos) {
     if (!datos.cambio) return `Habitación ${datos.habitacion_id}: sin cambios (${datos.en_servicio ? 'en servicio' : 'fuera de servicio'})`
     return datos.en_servicio
       ? `Habitación ${datos.habitacion_id}: reincorporada a la operación`
-      : `Habitación ${datos.habitacion_id}: retirada de operación (${datos.motivo})`
+      : `Habitación ${datos.habitacion_id}: retirada de operación (${datos.motivo})${datos.hasta ? `; vuelve a la venta el ${fechaATexto(datos.hasta)}` : ''}`
   }
   if (datos.habitacion_id && typeof datos.creada === 'boolean') {
     if (datos.creada) return `Habitación ${datos.habitacion_id} dada de alta: ${datos.tipo}, capacidad ${datos.capacidad}`
@@ -292,20 +293,16 @@ export function resumenConfirmacion(datos) {
   if (datos.reserva_id && datos.codigo && datos.huesped) {
     return `Reserva ${datos.codigo} confirmada para ${datos.huesped.nombre || 'huésped'}${datos.habitacion_id ? ` · Habitación ${datos.habitacion_id}` : ''}`
   }
-  if (datos.reserva_id && datos.estado === 'cancelada' && Array.isArray(datos.reversos)) {
+  if (datos.reserva_id && ['cancelada', 'no_llego'].includes(datos.estado) && Array.isArray(datos.reversos)) {
     const totalReversado = datos.reversos.reduce((s, r) => s + (r.monto_clp || 0), 0)
     const txtReversos = datos.reversos.length
       ? `${plural(datos.reversos.length, 'reverso aplicado', 'reversos aplicados')} (${clp(totalReversado)})`
       : 'sin cargos previos por reversar'
-    const txtPenalidad =
-      typeof datos.penalidad_clp === 'number' && datos.penalidad_clp > 0
-        ? ` · penalidad fuera de plazo: ${clp(datos.penalidad_clp)}`
-        : ' · sin penalidad (dentro de plazo)'
     const txtReembolso =
       datos.reembolso === 'no configurado'
         ? ' · reembolso por pasarela no configurado (sin devolución automática)'
         : ''
-    return `Reserva ${datos.reserva_id}: estado «cancelada» · ${txtReversos}${txtPenalidad}${txtReembolso}`
+    return `${datos.reserva_id}: ${textoCerrada(datos)} ${txtReversos}${txtReembolso}`
   }
   if (datos.reserva_id && (datos.estado === 'en_casa' || datos.estado === 'en_estadia')) return `Llegada registrada para la reserva ${datos.reserva_id}: huésped en casa${datos.habitacion_id ? ` en la habitación ${datos.habitacion_id}` : ''}`
   if (datos.reserva_id && datos.estado === 'terminada') return `Salida registrada para la reserva ${datos.reserva_id}: habitación liberada`

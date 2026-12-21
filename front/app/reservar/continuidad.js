@@ -3,6 +3,7 @@
  * lista blanca de parámetros de la URL, referencia opaca de la landing y
  * presentación de la oferta agrupada por tipo.
  */
+import { validarDocumento } from '../../lib/documento.js'
 
 export const MAX_PERSONAS = 30
 export const MAX_NOCHES = 30
@@ -98,14 +99,15 @@ export function leerParametros(params) {
 }
 
 /**
- * landinpage#1: preselecciona el tipo pedido si tiene cupo; si no, elige el
- * primero disponible y explica por qué (sin prometer números de habitación).
+ * landinpage#1: preselecciona el tipo pedido si está en la oferta; si no, elige el
+ * primero disponible y lo avisa (sin prometer números de habitación). El tipo puede
+ * faltar por cupo o porque a 1 y 2 huéspedes se les ofrece primero la pieza menor.
  */
 export function elegirTipo(grupos, preferido) {
   if (!grupos.length) return { tipo: '', aviso: '' }
   if (preferido && grupos.some((g) => g.tipo === preferido)) return { tipo: preferido, aviso: '' }
   const aviso = preferido
-    ? `No queda cupo en ${nombreTipo(preferido)} para esas fechas; te mostramos los otros tipos disponibles.`
+    ? `Para esas fechas y esa cantidad de personas no ofrecemos ${nombreTipo(preferido)}; te mostramos el tipo disponible.`
     : ''
   return { tipo: grupos[0].tipo, aviso }
 }
@@ -176,16 +178,23 @@ export function errorCorreo(correo) {
   return undefined
 }
 
-/** Valida el RUT o pasaporte si se entrega (es opcional en la solicitud pública, #414). */
-export function errorDocumento(documento) {
+/** RUT o pasaporte del titular: obligatorio en la solicitud pública. Misma regla que
+ *  recepción (lib/documento.js): RUT con dígito verificador o pasaporte de 6 a 12 caracteres. */
+export function errorDocumento(documento, tipo = 'rut') {
   const d = String(documento || '').trim()
-  if (!d) return undefined
-  if (d.length < 5 || d.length > 30) return 'Escribe un RUT o pasaporte válido.'
-  return undefined
+  if (!d) return 'Escribe tu RUT o pasaporte.'
+  const revision = validarDocumento(tipo, d)
+  return revision.ok ? undefined : revision.error
+}
+
+/** Documento normalizado para enviar (12.345.678-5 o pasaporte en mayúsculas), o '' si no es válido. */
+export function documentoNormalizado(documento, tipo = 'rut') {
+  const revision = validarDocumento(tipo, String(documento || '').trim())
+  return revision.ok ? revision.valor : ''
 }
 
 /** Errores por campo del formulario de solicitud (textos fijos). */
-export function erroresContacto(nombre, contacto, telefono, documento) {
+export function erroresContacto(nombre, contacto, telefono, documento, tipoDocumento = 'rut') {
   const errores = {}
   const n = String(nombre || '').trim()
   const c = String(contacto || '').trim()
@@ -197,7 +206,7 @@ export function erroresContacto(nombre, contacto, telefono, documento) {
     const errTel = errorTelefono(telefono)
     if (errTel) errores.telefono = errTel
     if (documento !== undefined) {
-      const errDoc = errorDocumento(documento)
+      const errDoc = errorDocumento(documento, tipoDocumento)
       if (errDoc) errores.documento = errDoc
     }
   } else {

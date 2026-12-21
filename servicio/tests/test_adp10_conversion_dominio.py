@@ -59,7 +59,7 @@ class ConversionDominioTest(unittest.TestCase):
     def solicitud(self):
         r = self.cli.post("/publico/solicitudes", json={
             "habitacion_id": "H4", "inicio": str(HOY + timedelta(days=6)), "fin": str(HOY + timedelta(days=8)),
-            "personas": 4, "huesped_nombre": "Solicita", "huesped_contacto": "solicita@test.cl"},
+            "personas": 4, "huesped_nombre": "Solicita", "huesped_contacto": "solicita@test.cl · Doc: 12.345.678-5"},
             headers=self.clave())
         self.assertEqual(r.status_code, 201, r.text)
         return r.json()["solicitud_id"]
@@ -78,7 +78,7 @@ class ConversionDominioTest(unittest.TestCase):
             cli = TestClient(self.app, raise_server_exceptions=False)
             r = cli.post("/publico/solicitudes", json={
                 "habitacion_id": "H4", "inicio": str(HOY + timedelta(days=6)), "fin": str(HOY + timedelta(days=8)),
-                "personas": 2, "huesped_nombre": "X", "huesped_contacto": "x@test.cl"}, headers=self.clave())
+                "personas": 2, "huesped_nombre": "X", "huesped_contacto": "x@test.cl · Doc: 12.345.678-5"}, headers=self.clave())
         self.assertEqual(r.status_code, 500)
         self.assertEqual(self.sql("SELECT count(*) FROM solicitudes")[0][0], 0)
 

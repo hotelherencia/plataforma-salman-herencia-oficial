@@ -15,12 +15,16 @@ from . import clientes, hotel_sql, iva, politicas, precios
 
 VIGENCIA_OFERTA = timedelta(minutes=15)
 ESTABLECIMIENTO_SINTETICO = "EST-SINT-001"
-ESTADOS_VALIDOS = ("confirmada", "en_estadia", "finalizada", "cancelada")
+ESTADOS_VALIDOS = ("confirmada", "en_estadia", "finalizada", "cancelada", "no_llego")
+# Se cerraron sin que nadie se alojara: no suman ocupación ni venta.
+ESTADOS_SIN_ESTADIA = ("cancelada", "no_llego")
 ESTADOS_QUE_OCUPAN_CUPO = ("confirmada", "en_estadia")
 # HECHO DOCUMENTADO (dominio, ESTADOS_VENDIBLES): bloqueada y fuera de servicio
 # no entran al cupo para ninguna fecha; el mantenimiento tampoco.
 ESTADOS_NO_VENDIBLES = ("bloqueada", "fuera_de_servicio")
 CANALES_RESERVA = ("recepcion", "landing", "directo", "google", "ota", "telefono", "whatsapp", "otro")
+# Booking y otras agencias: su cancelación se rige por las condiciones de la agencia (decisión 2026-12-21).
+CANAL_AGENCIA_EXTERNA = "ota"
 # #349 (2026-11-18, pedido del propietario): el mantenimiento solo saca la
 # unidad del cupo en su rango de fechas. Sin fecha de término, bloquea desde
 # que se abrió hasta hoy inclusive (rango móvil): las fechas futuras siguen
@@ -76,6 +80,11 @@ def sembrar_habitaciones(conexion: psycopg.Connection) -> None:
         )
 
 
+# Requisito 4.1 (#530): datos descriptivos de la ficha. Nombres fijos (nunca vienen del cliente),
+# así que se pueden escribir en el SQL.
+CAMPOS_FICHA_HABITACION = ("camas", "bano", "equipamiento")
+
+
 def guardar_habitacion(
     conexion: psycopg.Connection,
     habitacion_id: str,
@@ -83,33 +92,48 @@ def guardar_habitacion(
     capacidad: int,
     solo_crear: bool = False,
     establecimiento_id: str = ESTABLECIMIENTO_SINTETICO,
+    ficha: dict | None = None,
 ) -> dict:
-    """Alta o edición de tipo y capacidad (spec-hotel-operacion-v1 §2.2–2.3).
+    """Alta o edición de tipo, capacidad y ficha (spec-hotel-operacion-v1 §2.2–2.3).
 
-    Solo toca esas dos columnas: reservas, tarifas, estados y tareas quedan
-    intactos. `solo_crear` (If-None-Match: *) rechaza una habitación existente.
-    Devuelve `creada` y `cambios {campo: [antes, después]}`."""
+    Solo toca esas columnas: reservas, tarifas, estados y tareas quedan
+    intactos. `ficha` trae solo los campos de CAMPOS_FICHA_HABITACION que se
+    enviaron (un campo ausente no cambia; `None` lo borra). `solo_crear`
+    (If-None-Match: *) rechaza una habitación existente. Devuelve `creada`,
+    `cambios {campo: [antes, después]}` y los valores de la ficha que quedan."""
+    ficha = {campo: valor for campo, valor in (ficha or {}).items() if campo in CAMPOS_FICHA_HABITACION}
     actual = conexion.execute(
-        "SELECT tipo, capacidad FROM habitaciones WHERE id = %s FOR UPDATE", (habitacion_id,)
+        "SELECT tipo, capacidad, camas, bano, equipamiento FROM habitaciones WHERE id = %s FOR UPDATE",
+        (habitacion_id,),
     ).fetchone()
     if actual is None:
+        nuevos = {"tipo": tipo, "capacidad": capacidad, **{c: v for c, v in ficha.items() if v is not None}}
+        columnas = ", ".join(nuevos)
+        marcas = ", ".join(["%s"] * len(nuevos))
         conexion.execute(
-            "INSERT INTO habitaciones (id, establecimiento_id, tipo, capacidad) VALUES (%s, %s, %s, %s)",
-            (habitacion_id, establecimiento_id, tipo, capacidad),
+            f"INSERT INTO habitaciones (id, establecimiento_id, {columnas}) VALUES (%s, %s, {marcas})",
+            (habitacion_id, establecimiento_id, *nuevos.values()),
         )
-        return {"creada": True, "cambios": {"tipo": [None, tipo], "capacidad": [None, capacidad]}}
+        return {
+            "creada": True,
+            "cambios": {campo: [None, valor] for campo, valor in nuevos.items()},
+            **{campo: ficha.get(campo) for campo in CAMPOS_FICHA_HABITACION},
+        }
     if solo_crear:
         raise HabitacionYaExiste(f"la habitación {habitacion_id} ya existe")
+    anteriores = dict(zip(("tipo", "capacidad", *CAMPOS_FICHA_HABITACION), actual))
+    deseados = {"tipo": tipo, "capacidad": capacidad, **ficha}
     cambios = {
-        campo: [antes, despues]
-        for campo, antes, despues in (("tipo", actual[0], tipo), ("capacidad", actual[1], capacidad))
-        if antes != despues
+        campo: [anteriores[campo], despues] for campo, despues in deseados.items() if anteriores[campo] != despues
     }
     if cambios:
+        asignaciones = ", ".join(f"{campo} = %s" for campo in cambios)
         conexion.execute(
-            "UPDATE habitaciones SET tipo = %s, capacidad = %s WHERE id = %s", (tipo, capacidad, habitacion_id)
+            f"UPDATE habitaciones SET {asignaciones} WHERE id = %s",
+            (*(despues for _, despues in cambios.values()), habitacion_id),
         )
-    return {"creada": False, "cambios": cambios}
+    vigentes = {**anteriores, **deseados}
+    return {"creada": False, "cambios": cambios, **{campo: vigentes[campo] for campo in CAMPOS_FICHA_HABITACION}}
 
 
 def en_inventario(conexion: psycopg.Connection, habitacion_id: str) -> bool:
@@ -206,7 +230,9 @@ _COLUMNAS_HABITACION = (
     "h.en_inventario, h.precio_propio_clp, "
     "(SELECT th.nombre FROM tipos_habitacion th WHERE th.id = h.tipo), "
     "(SELECT th.precio_base_clp FROM tipos_habitacion th WHERE th.id = h.tipo), "
-    "h.mantenimiento_desde, h.mantenimiento_hasta"
+    "h.mantenimiento_desde, h.mantenimiento_hasta, "
+    # Columnas 19-21: ficha descriptiva (requisito 4.1, #530); NULL = sin registrar.
+    "h.camas, h.bano, h.equipamiento"
 )
 
 
@@ -233,6 +259,9 @@ def _habitacion_a_dict(f) -> dict:
         # #349: rango del mantenimiento (sin término: bloquea hasta hoy).
         "mantenimiento_desde": f[17].isoformat() if f[5] and f[17] else None,
         "mantenimiento_hasta": f[18].isoformat() if f[5] and f[18] else None,
+        "camas": f[19],
+        "bano": f[20],
+        "equipamiento": f[21],
     }
 
 

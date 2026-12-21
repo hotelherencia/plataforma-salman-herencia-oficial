@@ -19,6 +19,7 @@ const ETIQUETA_ESTADO = {
   en_estadia: 'En estadía',
   finalizada: 'Finalizada',
   cancelada: 'Cancelada',
+  no_llego: 'No llegó',
 }
 
 // 2026-11-10 → «10/11/2026»: el formato de fecha que se lee en Chile.
