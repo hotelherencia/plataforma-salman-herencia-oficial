@@ -139,6 +139,7 @@ try {
     await recepcion.goto(`${FRONT}/hotel/reserva?${q}`)
     await recepcion.waitForTimeout(1800)
     await recepcion.getByRole('textbox', { name: 'Huésped' }).fill(nombre)
+    await recepcion.getByRole('textbox', { name: 'Correo' }).first().fill('huesped@example.test')
     await recepcion.getByRole('textbox', { name: 'Número de documento' }).fill('11.111.111-1')
     await recepcion.getByRole('button', { name: 'Confirmar reserva' }).click()
     await recepcion.waitForTimeout(1500)

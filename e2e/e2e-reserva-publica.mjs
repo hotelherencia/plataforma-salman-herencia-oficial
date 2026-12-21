@@ -103,7 +103,7 @@ try {
   const cookieAdmin = await loginApi(ADMIN[0], ADMIN[1])
   // Aislamiento: habitación y tarifa propias de esta corrida.
   const alta = await api('PUT', `/hotel/habitaciones/${HAB}`, {
-    cuerpo: { tipo: TIPO_PUB, capacidad: 2 }, cabeceras: { 'If-None-Match': '*' }, clave: K('alta-hab'), cookie: cookieAdmin,
+    cuerpo: { tipo: TIPO_PUB, capacidad: 3 }, cabeceras: { 'If-None-Match': '*' }, clave: K('alta-hab'), cookie: cookieAdmin,
   })
   esperar(alta.estado === 201 || alta.estado === 200, `alta habitación: ${alta.estado} ${JSON.stringify(alta.datos)}`)
   const tarifa = await api('POST', '/hotel/precios/excepciones', {
@@ -123,13 +123,14 @@ try {
   await caso('PUB-01', '/reservar', 'deep link de la landing → solicitud → recepción la convierte y la reserva queda trazable', 'visitante → recepcion', 'disponibilidad del servidor; solicitud con id; bandeja la muestra con el mismo id; conversión crea reserva confirmada', async () => {
     const ctx = await navegador.newContext({ baseURL: FRONT, viewport: { width: 1280, height: 720 } })
     const page = await ctx.newPage()
-    await page.goto(`${FRONT}/reservar?inicio=${MANANA}&fin=${EN_3}&personas=2`)
+    await page.goto(`${FRONT}/reservar?inicio=${MANANA}&fin=${EN_3}&personas=3`)
     await page.waitForSelector('.lista-opciones', { timeout: 8000 })
     const opcion = await page.locator(OPCION).count()
     esperar(opcion > 0, `la oferta no incluye el tipo ${ETIQUETA_TIPO} (${HAB})`)
     await page.locator(`${OPCION} input`).check()
     await page.getByRole('textbox', { name: 'Nombre' }).fill('Visitante E2E Público')
-    await page.getByRole('textbox', { name: 'Correo o teléfono' }).fill('visitante.pub@example.test')
+    await page.getByRole('textbox', { name: 'Correo' }).fill('visitante.pub@example.test')
+    await page.getByRole('textbox', { name: 'Teléfono' }).fill('+56 9 1234 5678'); await page.getByRole('textbox', { name: 'RUT' }).fill('12.345.678-5')
     await page.getByRole('button', { name: 'Enviar solicitud' }).click()
     await page.waitForSelector('[role=status]', { timeout: 8000 })
     const texto = await page.evaluate(() => document.querySelector('[role=status]')?.innerText || '')
@@ -150,12 +151,12 @@ try {
     await paginaR.waitForTimeout(1800)
     const fila = paginaR.locator(`tr:has-text("${solicitudId}")`)
     esperar((await fila.count()) > 0, `la bandeja no muestra ${solicitudId}`)
-    await fila.getByRole('button', { name: 'Convertir en reserva' }).click()
+    await fila.click(); await paginaR.getByRole('button', { name: 'Convertir en reserva' }).first().click()
     await paginaR.waitForSelector('.operacion-confirmada', { timeout: 8000 })
     const confirmacion = await paginaR.evaluate(() => document.querySelector('.operacion-confirmada')?.textContent || '')
     esperar(confirmacion.includes('convertida'), `confirmación: ${confirmacion}`)
     // #381 retiró el panel JSON: el id de la reserva sale del resumen visible.
-    const reservaId = (confirmacion.match(/RSV-[a-z0-9]+/i) || [])[0] || ''
+    const reservaId = (confirmacion.match(/RSV-[A-Za-z0-9-]+/) || [])[0] || ''
     esperar(reservaId, `sin reserva_id en ${confirmacion.slice(0, 160)}`)
     await evidencia(paginaR, 'pub-01-convertida')
     await ctxR.close()
@@ -178,14 +179,14 @@ try {
     esperar(ocupante.estado === 201, `no se pudo ocupar el rango: ${ocupante.estado}`)
     const ctx = await navegador.newContext({ baseURL: FRONT, viewport: { width: 1280, height: 720 } })
     const page = await ctx.newPage()
-    await page.goto(`${FRONT}/reservar?inicio=${EN_5}&fin=${EN_7}&personas=2`)
+    await page.goto(`${FRONT}/reservar?inicio=${EN_5}&fin=${EN_7}&personas=3`)
     await page.waitForSelector('.lista-opciones', { timeout: 8000 })
     const ofreceHab = await page.locator(OPCION).count()
     esperar(ofreceHab === 0, `${HAB} aparece pese a estar sin cupo`)
     await evidencia(page, 'pub-02-sin-cupo')
     await ctx.close()
     const directo = await api('POST', '/publico/solicitudes', {
-      cuerpo: { habitacion_id: HAB, inicio: EN_5, fin: EN_7, personas: 2, huesped_nombre: 'X', huesped_contacto: 'x@x.test · Doc: 12.345.678-5' },
+      cuerpo: { habitacion_id: HAB, inicio: EN_5, fin: EN_7, personas: 3, huesped_nombre: 'X', huesped_contacto: 'x@x.test · Doc: 12.345.678-5' },
       clave: K('pub-02'),
     })
     esperar(directo.estado === 409, `POST directo: ${directo.estado}`)
@@ -203,11 +204,12 @@ try {
     // (nadie más de la corrida toca +20..+22).
     const ini = sumarDias(HOY, 20)
     const fin = sumarDias(HOY, 22)
-    await page.goto(`${FRONT}/reservar?inicio=${ini}&fin=${fin}&personas=2`)
+    await page.goto(`${FRONT}/reservar?inicio=${ini}&fin=${fin}&personas=3`)
     await page.waitForSelector('.lista-opciones', { timeout: 8000 })
     await page.locator(`${OPCION} input`).check()
     await page.getByRole('textbox', { name: 'Nombre' }).fill(nombreUnico)
-    await page.getByRole('textbox', { name: 'Correo o teléfono' }).fill('doble@example.test')
+    await page.getByRole('textbox', { name: 'Correo' }).fill('doble@example.test')
+    await page.getByRole('textbox', { name: 'Teléfono' }).fill('+56 9 1234 5678'); await page.getByRole('textbox', { name: 'RUT' }).fill('12.345.678-5')
     // Doble envío en la misma ráfaga (antes de que el 2xx renueve la clave):
     // dos submits del form con la misma Idempotency-Key en vuelo; el servidor
     // deduplica (200 reintento) y solo nace una solicitud.
@@ -228,7 +230,7 @@ try {
   await caso('PUB-04', '/reservar', 'parámetros de la URL inválidos: mensaje local, sin llamada de mutación', 'visitante', 'alerta de validación y sección de disponibilidad ausente', async () => {
     const ctx = await navegador.newContext({ baseURL: FRONT, viewport: { width: 1280, height: 720 } })
     const page = await ctx.newPage()
-    await page.goto(`${FRONT}/reservar?inicio=${EN_3}&fin=${MANANA}&personas=2`)
+    await page.goto(`${FRONT}/reservar?inicio=${EN_3}&fin=${MANANA}&personas=3`)
     await page.waitForSelector('[role=alert]', { timeout: 8000 })
     const alerta = await page.evaluate(() => document.querySelector('[role=alert]')?.textContent || '')
     esperar(alerta.includes('posterior'), `alerta: ${alerta}`)
@@ -266,7 +268,7 @@ try {
   await caso('PUB-REF', '/reservar', 'URL solo con fechas: campos vacíos y aviso de consulta previa ausente', 'visitante', '[data-aviso-sin-ref] visible; Nombre y contacto vacíos; sin PII en la URL', async () => {
     const ctx = await navegador.newContext({ baseURL: FRONT, viewport: { width: 1280, height: 720 } })
     const page = await ctx.newPage()
-    await page.goto(`${FRONT}/reservar?inicio=${MANANA}&fin=${EN_3}&personas=2`)
+    await page.goto(`${FRONT}/reservar?inicio=${MANANA}&fin=${EN_3}&personas=3`)
     await page.waitForSelector('.lista-opciones', { timeout: 8000 })
     const aviso = page.locator('[data-aviso-sin-ref]')
     esperar((await aviso.count()) === 1, 'falta el aviso sin ref')
@@ -274,7 +276,7 @@ try {
     // a5d4c6f cambió el texto del aviso sin consulta previa.
     esperar(/consulta previa|Déjanos tu nombre/.test(textoAviso), `aviso inesperado: ${textoAviso.slice(0, 120)}`)
     const nombre = await page.getByRole('textbox', { name: 'Nombre' }).inputValue()
-    const contacto = await page.getByRole('textbox', { name: 'Correo o teléfono' }).inputValue()
+    const contacto = await page.getByRole('textbox', { name: 'Correo' }).inputValue()
     esperar(nombre === '' && contacto === '', `contacto precargado sin ref: «${nombre}» / «${contacto}»`)
     const url = page.url()
     esperar(!/[?&](nombre|correo|telefono|email|phone)=/i.test(url), `PII en URL: ${url}`)
@@ -286,7 +288,7 @@ try {
   // ---------- BAN-01: rechazo con motivo ----------
   await caso('BAN-01', '/hotel/solicitudes', 'recepción rechaza con motivo; la conversión posterior es 409', 'recepcion', 'estado rechazada + motivo; convertir → 409', async () => {
     const creada = await api('POST', '/publico/solicitudes', {
-      cuerpo: { habitacion_id: HAB, inicio: sumarDias(HOY, 9), fin: sumarDias(HOY, 11), personas: 2, huesped_nombre: 'Rechazado E2E', huesped_contacto: 'r@x.test · Doc: 12.345.678-5' },
+      cuerpo: { habitacion_id: HAB, inicio: sumarDias(HOY, 9), fin: sumarDias(HOY, 11), personas: 3, huesped_nombre: 'Rechazado E2E', huesped_contacto: 'r@x.test · Doc: 12.345.678-5' },
       clave: K('ban-01'),
     })
     esperar(creada.estado === 201, `solicitud: ${creada.estado} ${JSON.stringify(creada.datos)}`)
@@ -302,8 +304,8 @@ try {
     await page.waitForTimeout(1800)
     const fila = page.locator(`tr:has-text("${solicitudId}")`)
     esperar((await fila.count()) > 0, `bandeja sin ${solicitudId}`)
-    await fila.getByPlaceholder('Motivo del rechazo').fill('sin cupo real')
-    await fila.getByRole('button', { name: 'Rechazar' }).click()
+    await fila.click(); await page.getByPlaceholder('Motivo del rechazo').fill('sin cupo real')
+    await page.getByRole('button', { name: 'Rechazar' }).click()
     await page.waitForTimeout(1800)
     const releida = await api('GET', `/hotel/solicitudes?estado=rechazada`, { cookie: cookieRecepcion })
     const rechazada = (releida.datos.solicitudes || []).find((s) => s.solicitud_id === solicitudId)

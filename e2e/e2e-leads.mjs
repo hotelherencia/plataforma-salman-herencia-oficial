@@ -75,12 +75,6 @@ function isoLocal(fecha) {
   return `${d.getFullYear()}-${m}-${dia}`
 }
 
-function sumarDias(fecha, dias) {
-  const d = new Date(`${fecha}T00:00:00`)
-  d.setDate(d.getDate() + dias)
-  return isoLocal(d)
-}
-
 function esperar(condicion, mensaje) {
   if (!condicion) throw new Error(mensaje)
 }
@@ -149,16 +143,12 @@ async function evidencia(page, nombre) {
 }
 
 const HOY = isoLocal(new Date())
-const MANANA = sumarDias(HOY, 1)
-const EN_4 = sumarDias(HOY, 4)
 
 const LEAD = {
   nombre: `Lead E2E ${RUN}`,
   correo: `lead-${RUN}@example.test`,
   telefono: '+56 9 4000 0000',
   huespedes: '3',
-  check_in: MANANA,
-  check_out: EN_4,
   mensaje: `Consulta E2E ${RUN}: viajamos en familia`,
 }
 
@@ -188,8 +178,6 @@ try {
       await formulario.getByRole('textbox', { name: 'Correo electrónico' }).fill(LEAD.correo)
       await formulario.getByRole('textbox', { name: 'Teléfono' }).fill(LEAD.telefono)
       await formulario.getByRole('spinbutton', { name: 'Huéspedes' }).fill(LEAD.huespedes)
-      await formulario.getByLabel('Check-in').fill(LEAD.check_in)
-      await formulario.getByLabel('Check-out').fill(LEAD.check_out)
       await formulario.getByRole('textbox', { name: 'Mensaje o requerimientos' }).fill(LEAD.mensaje)
       await formulario.getByRole('button', { name: 'Enviar consulta' }).click()
       const estado = formulario.locator('[role="status"]')
@@ -201,21 +189,18 @@ try {
       esperar(mio.estado === 'nuevo', `estado inesperado: ${mio.estado}`)
       esperar(mio.correo === LEAD.correo && mio.telefono === LEAD.telefono, 'datos de contacto distintos')
       esperar(mio.origen === 'landing', `origen inesperado: ${mio.origen}`)
-      esperar(mio.check_in === LEAD.check_in && mio.check_out === LEAD.check_out, 'fechas distintas')
       return await evidencia(page, 'lead-e2e-01-formulario-enviado')
     })
 
   // ---------- LEAD-E2E-02: rechazo visible y nada persiste ----------
-  await caso('LEAD-E2E-02', '/#contacto', 'fechas invertidas: mensaje local y nada se persiste', 'visitante',
+  await caso('LEAD-E2E-02', '/#contacto', 'correo inválido: mensaje local y nada se persiste', 'visitante',
     'mensaje «Revisa los datos» y el conteo de leads no cambia', async () => {
       const antes = (await leadsPorApi()).length
       await page.goto(`${LANDING}/#contacto`)
       const formulario = page.locator('[data-formulario-contacto]')
       await formulario.getByRole('textbox', { name: 'Nombre completo' }).fill(`Lead rechazado ${RUN}`)
-      await formulario.getByRole('textbox', { name: 'Correo electrónico' }).fill(`rechazo-${RUN}@example.test`)
+      await formulario.getByRole('textbox', { name: 'Correo electrónico' }).fill('correo-sin-arroba')
       await formulario.getByRole('textbox', { name: 'Teléfono' }).fill('+56 9 4000 0001')
-      await formulario.getByLabel('Check-in').fill(EN_4)
-      await formulario.getByLabel('Check-out').fill(MANANA) // invertido
       await formulario.getByRole('button', { name: 'Enviar consulta' }).click()
       const estado = formulario.locator('[role="status"]')
       await estado.filter({ hasText: /Revisa los datos/ }).waitFor({ timeout: 10000 })
@@ -226,14 +211,14 @@ try {
 
   // ---------- LEAD-E2E-03: la bandeja del front muestra el lead ----------
   await caso('LEAD-E2E-03', '/hotel/leads', 'la bandeja muestra el lead con sus datos de contacto', 'administrador',
-    'fila con nombre, correo, teléfono, fechas y mensaje únicos de la corrida', async () => {
+    'fila con nombre, correo, teléfono y mensaje únicos de la corrida', async () => {
       await loginNavegador(page, ADMIN[0], ADMIN[1])
       await page.goto(`${FRONT}/hotel/leads`)
       const fila = page.getByRole('row', { name: new RegExp(LEAD.nombre) })
       await fila.waitFor({ state: 'visible', timeout: 10000 })
       const texto = await fila.textContent()
       esperar(texto.includes(LEAD.correo) && texto.includes(LEAD.telefono), `fila sin datos de contacto: ${texto}`)
-      esperar(texto.includes('nuevo'), `fila sin estado nuevo: ${texto}`)
+      esperar(/nuevo/i.test(texto), `fila sin estado nuevo: ${texto}`)
       return await evidencia(page, 'lead-e2e-03-bandeja')
     })
 
@@ -241,11 +226,10 @@ try {
   await caso('LEAD-E2E-04', '/hotel/leads', 'marcar contactado con nota de gestión', 'administrador',
     'la fila queda contactada con la nota y gestion_por del administrador', async () => {
       const fila = page.getByRole('row', { name: new RegExp(LEAD.nombre) })
-      await fila.getByRole('textbox', { name: 'Nota de gestión' }).fill(`Llamado ${RUN}`)
-      await fila.getByRole('button', { name: 'Contactado' }).click()
-      // hasText con string es case-insensitive y matchearía el botón
-      // «Contactado»; el regex sin flags exige la celda de estado en minúscula
-      await fila.filter({ hasText: /contactado/ }).waitFor({ timeout: 10000 })
+      await fila.click()
+      await page.getByRole('textbox', { name: /Nota de gestión/ }).fill(`Llamado ${RUN}`)
+      await page.getByRole('button', { name: 'Marcar contactado' }).click()
+      await fila.filter({ hasText: /contactado/i }).waitFor({ timeout: 10000 })
       const texto = await fila.textContent()
       esperar(texto.includes(`Llamado ${RUN}`), `nota no visible: ${texto}`)
       const mio = (await leadsPorApi()).find((l) => l.nombre === LEAD.nombre)
@@ -257,10 +241,11 @@ try {
   await caso('LEAD-E2E-05', '/hotel/leads', 'cerrar el lead: queda cerrado y sin acciones de reapertura', 'administrador',
     'estado cerrado con nota y la fila ya no ofrece Contactado/Cerrar', async () => {
       const fila = page.getByRole('row', { name: new RegExp(LEAD.nombre) })
-      await fila.getByRole('textbox', { name: 'Nota de gestión' }).fill(`Cerrado ${RUN}: reservó por teléfono`)
-      await fila.getByRole('button', { name: 'Cerrar' }).click()
-      await fila.filter({ hasText: /cerrado/ }).waitFor({ timeout: 10000 })
-      esperar((await fila.getByRole('button', { name: 'Contactado' }).count()) === 0, 'sigue ofreciendo Contactado')
+      await fila.click()
+      await page.getByRole('textbox', { name: /Nota de gestión/ }).fill(`Cerrado ${RUN}: reservó por teléfono`)
+      await page.getByRole('button', { name: 'Cerrar lead' }).click()
+      await fila.filter({ hasText: /cerrado/i }).waitFor({ timeout: 10000 })
+      esperar((await page.getByRole('button', { name: 'Marcar contactado' }).count()) === 0, 'sigue ofreciendo Contactado')
       const mio = (await leadsPorApi()).find((l) => l.nombre === LEAD.nombre)
       esperar(mio.estado === 'cerrado' && mio.nota.includes('reservó por teléfono'), `cierre no reflejado: ${JSON.stringify(mio)}`)
       return await evidencia(page, 'lead-e2e-05-cerrado')

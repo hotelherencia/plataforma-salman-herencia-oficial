@@ -104,3 +104,19 @@ corrida. Si la base está vacía salvo esa habitación, PUB-02 y PUB-03 fallan
 siempre (oferta vacía u ocupada). Sembrar antes una habitación vendible
 ajena con tarifa que ordene antes, p. ej. `HAB-PUB-000000DECOY` con tarifa
 2026–2027 — es el estado habitual de la base compartida `plataforma_e2e`.
+
+## Recorrido completo del huésped (2026-12-21)
+
+`e2e-recorrido.mjs` sigue a un huésped desde la solicitud web hasta la Salida y el aseo, con una cuenta por
+rol, y comprueba en la base que cuenta, pagos y caja coinciden. Usa una **base recién creada** y desechable.
+
+```bash
+FRONT_URL=http://127.0.0.1:3000 API_URL=http://127.0.0.1:8080 E2E_DB_URL=postgresql://…/base_nueva node e2e-recorrido.mjs
+```
+
+- `MFA=1`: la API exige segundo factor a la administración (por defecto en producción). Las demás suites
+  entran con un administrador sin TOTP: arrancar su API con `MFA_ESTRICTO=0`.
+- `API_PID` y `API_SH`: agregan el paso que apaga la API, comprueba que la web no confirma y la reinicia.
+- Antes de las 14:00 la Llegada se registra como anticipada y el recorrido suma ese cobro.
+
+`e2e-leads.mjs` publica desde la landing: arrancar la API con `ORIGEN_LANDING=http://127.0.0.1:4173`.

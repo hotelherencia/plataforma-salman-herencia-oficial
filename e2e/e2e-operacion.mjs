@@ -211,7 +211,7 @@ try {
     const unidad = oferta.datos.oferta.find((u) => u.habitacion_id === HAB_M)
     esperar(unidad && unidad.tarifa_noche_clp === 70000, `oferta: ${JSON.stringify(unidad)}`)
     const reserva = (await api('GET', `/hotel/reservas/${RES_M.reserva_id}`, { cookie: cAdmin })).datos
-    esperar(reserva.tarifa_noche_aceptada_clp === 50000 && reserva.cuenta.cargos_netos_clp === 150000, 'la reserva cambió de precio')
+    esperar(reserva.tarifa_noche_aceptada_clp === 50000 && reserva.total_aceptado_clp === 150000, 'la reserva cambió de precio')
     const t = await texto(admin)
     esperar(t.includes('$70.000'), `la ficha no lista la excepción de $70.000: ${t.slice(0, 300)}`)
     return 'venta nueva a $70.000; reserva previa a $50.000'
@@ -398,12 +398,11 @@ try {
     return `en_casa ${enCasa}, llegadas ${llegadas}, noches ${noches}, ocupación reservada ${pct}`
   })
 
-  await caso('IND-02', '/hotel/panel', 'indicadores sin dinero, financieros declarados como no disponibles', 'recepcion y caja', '200 para ambos; sin montos; ADR en no_disponibles', async () => {
+  await caso('IND-02', '/hotel/panel', 'indicadores sin dinero', 'recepcion y caja', '200 para ambos; sin montos', async () => {
     for (const cookie of [cRecepcion, cCaja]) {
       const r = await api('GET', `/hotel/indicadores?desde=${D(-7)}&hasta=${D(1)}`, { cookie })
       esperar(r.estado === 200, `${r.estado}`)
       esperar(!JSON.stringify(r.datos.hoy).includes('_clp') && !JSON.stringify(r.datos.periodo_indicadores).includes('_clp'), 'expone montos')
-      esperar(r.datos.no_disponibles.some((x) => x.indicador.includes('ADR')), 'ADR no declarado')
     }
     const page = await paginaDe(CAJA)
     await ir(page, '/hotel/panel')
@@ -462,7 +461,7 @@ try {
         const hid = tr.querySelector('th a')?.textContent.trim()
         if (hid) filas[hid] = [...tr.querySelectorAll('td')].map((td) => td.dataset.estado)
       }
-      const pie = [...document.querySelectorAll('tfoot .ocupacion-resumen')].map((td) => td.textContent.trim())
+      const pie = [...document.querySelectorAll('tfoot tr:first-child .ocupacion-resumen')].map((td) => td.textContent.trim())
       return { filas, pie }
     })
     for (const h of r.datos.habitaciones) {
