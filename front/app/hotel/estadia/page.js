@@ -16,6 +16,7 @@ import { gestionaRecepcion } from '../../../lib/roles'
 import { fechaATexto, plural } from '../../../lib/formato'
 import { opcionesPersonas } from '../../../lib/ocupacion'
 import { confirmarCierre } from '../../../lib/cancelacion'
+import { confirmarAnticipada } from '../../../lib/anticipada'
 import { useMensajes } from '../../_componentes/centro-mensajes'
 
 const ETIQUETA_ESTADO = {
@@ -142,6 +143,13 @@ export default function Estadia() {
     enVueloRef.current = true
     setEnviando(true)
     try {
+      // Recién leída: el costo de llegar antes de la hora cambia con el reloj.
+      const actual = await api(`/hotel/reservas/${encodeURIComponent(reservaId.trim())}`)
+      if (actual.estado === 200) {
+        const decision = await confirmarAnticipada(actual.datos, { confirmar, solicitarTexto })
+        if (!decision) return
+        Object.assign(cuerpo, decision)
+      }
       const r = await api(`/hotel/reservas/${reservaId.trim()}/entrada`, {
         metodo: 'POST',
         claveIdempotencia: claveEntrada,

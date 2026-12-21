@@ -575,9 +575,15 @@ class DocumentoHuespedIn(BaseModel):
     habitacion_id: str | None = Field(default=None, min_length=1, max_length=50)
     # SPEC-06: cuántas personas ingresan. El tope real es la capacidad de la habitación (409 en la entrada).
     personas: int | None = Field(default=None, ge=1, le=30)
+    # Llegada antes de la hora (2026-12-21): sin este campo se rechaza como siempre (409). Perdonar exige motivo.
+    llegada_anticipada: Literal["cobrar", "perdonar"] | None = None
+    motivo: str | None = Field(default=None, max_length=150)
 
     @model_validator(mode="after")
     def _documento_valido(self):
+        self.motivo = " ".join((self.motivo or "").split()) or None
+        if self.llegada_anticipada == "perdonar" and len(self.motivo or "") < 3:
+            raise ValueError("indica el motivo para no cobrar la llegada anticipada")
         if self.documento_tipo is not None:
             try:
                 self.documento = documento_mod.normalizar(self.documento_tipo, self.documento or "")

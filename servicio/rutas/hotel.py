@@ -520,6 +520,8 @@ def check_in(
         "habitacion_id": cuerpo.habitacion_id if cuerpo else None,
         "personas": cuerpo.personas if cuerpo else None,
     }
+    if cuerpo and cuerpo.llegada_anticipada:
+        cuerpo_idem |= {"llegada_anticipada": cuerpo.llegada_anticipada, "motivo": cuerpo.motivo}
 
     def operacion() -> tuple[int, dict]:
         try:
@@ -528,10 +530,17 @@ def check_in(
                                         documento_tipo=cuerpo.documento_tipo if cuerpo else None,
                                         habitacion_id=cuerpo.habitacion_id if cuerpo else None,
                                         personas=cuerpo.personas if cuerpo else None,
-                                        actor=sesion.nombre)
+                                        actor=sesion.nombre,
+                                        anticipada=cuerpo.llegada_anticipada if cuerpo else None)
         except (cobro.HabitacionNoLista, cobro.TransicionInvalida, cobro.ReasignacionInvalida) as error:
             return 409, {"detail": str(error)}
         seguridad.auditar(conexion, sesion.nombre, "entrada", reserva_id, "en_estadia")
+        if ingreso.get("anticipada_perdonada_clp"):
+            seguridad.auditar(conexion, sesion.nombre, "entrada-anticipada", reserva_id,
+                              f"perdonada {ingreso['anticipada_perdonada_clp']}: {cuerpo.motivo}")
+        elif "anticipada_horas" in ingreso:
+            seguridad.auditar(conexion, sesion.nombre, "entrada-anticipada", reserva_id,
+                              f"cobrada {ingreso['anticipada_clp']} ({ingreso['anticipada_horas']} h)")
         return 200, ingreso
 
     return _ejecutar_exclusivo(conexion, sesion.empresa_id, clave, cuerpo_idem, operacion)

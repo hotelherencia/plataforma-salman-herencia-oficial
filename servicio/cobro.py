@@ -293,6 +293,9 @@ def detalle_reserva(conexion: psycopg.Connection, hotel, empresa_id: str, reserv
         # Cuánto se cobraría al registrar «No llegó» (null hasta el día siguiente a la Llegada).
         "no_llego": hotel_sql.costo_de_no_llegar(conexion, reserva_id, hotel_sql.ahora())
         if r[7] == "confirmada" else None,
+        # Cuánto cuesta registrar la Llegada antes de la hora (null si ya es la hora o no es el día).
+        "llegada_anticipada": hotel_sql.costo_de_anticipar(conexion, empresa_id, reserva_id, hotel_sql.ahora())
+        if r[7] == "confirmada" else None,
         "reasignaciones": [
             {"desde_habitacion_id": a[0], "hacia_habitacion_id": a[1], "motivo": a[2], "actor": a[3],
              "registrado_en": a[4].isoformat()}

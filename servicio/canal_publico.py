@@ -19,6 +19,7 @@ import psycopg
 
 from . import ajustes
 from . import avisos
+from . import clientes
 from . import documento
 from . import roles
 from . import entrada_publica
@@ -179,6 +180,30 @@ def exigir_documento(contacto: str, obligatorio: bool = True) -> str:
     resto = texto[inicio:fin]
     espacio_final = resto[len(resto.rstrip()):]
     return texto[:inicio] + normalizado + espacio_final + texto[fin:]
+
+
+def _documento_para_reserva(
+    conexion: psycopg.Connection, empresa_id: str, nombre: str, numero: str | None
+) -> tuple[str | None, str | None]:
+    """(documento, tipo) de la solicitud para la reserva, o (None, None) si no se puede usar tal cual.
+    Lo escribió un visitante sin identificar: si ya es de un huésped o cliente con otro nombre, no se
+    enlaza a esa ficha (ni se le cambia el contacto); recepción pide el documento en la Llegada."""
+    for tipo in ("rut", "pasaporte"):
+        try:
+            valor = documento.normalizar(tipo, numero or "")
+        except documento.DocumentoInvalido:
+            continue
+        propio = clientes.nombre_clave(nombre)
+        nombres = [f[0] for f in conexion.execute(
+            "SELECT nombre FROM huespedes WHERE empresa_id = %s AND documento_tipo = %s AND documento = %s",
+            (empresa_id, tipo, valor)).fetchall()]
+        if tipo == "rut":
+            cliente = clientes.buscar(conexion, clientes.rut_clave(valor))
+            nombres += [cliente[1]] if cliente else []
+        if any(clientes.nombre_clave(n) != propio for n in nombres):
+            return None, None
+        return valor, tipo
+    return None, None
 
 
 def _exigir_tope(conexion: psycopg.Connection, empresa_id: str, contacto: str) -> None:
@@ -648,13 +673,14 @@ def convertir(
     reserva = None
     ultimo_error: Exception | None = None
     contacto_sol = conexion.execute(
-        "SELECT huesped_correo, huesped_telefono FROM solicitudes WHERE id = %s", (solicitud_id,),
-    ).fetchone() or (None, None)
+        "SELECT huesped_correo, huesped_telefono, huesped_documento FROM solicitudes WHERE id = %s", (solicitud_id,),
+    ).fetchone() or (None, None, None)
+    numero_doc, tipo_doc = _documento_para_reserva(conexion, empresa_id, nombre, contacto_sol[2])
     for habitacion_id in candidatas:
         try:
             reserva = reservas_db.crear_reserva(
-                conexion, empresa_id, habitacion_id, inicio, fin, nombre, None,
-                personas=personas, canal=canal_reserva,
+                conexion, empresa_id, habitacion_id, inicio, fin, nombre, numero_doc,
+                personas=personas, canal=canal_reserva, huesped_documento_tipo=tipo_doc,
                 huesped_correo=contacto_sol[0], huesped_telefono=contacto_sol[1],
             )
             break
