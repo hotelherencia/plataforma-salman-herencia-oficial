@@ -1,12 +1,14 @@
 // Sistema de diseño de la plataforma (UI/UX 2026-11-19): tokens con
 // contraste AA, una sola capa de componentes, fuentes propias, tablas
 // accesibles con teclado y vocabulario Llegada/Salida en pantalla.
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-const raiz = new URL('..', import.meta.url).pathname
+// fileURLToPath decodifica la ruta: con .pathname un espacio quedaba como %20 y readFileSync fallaba.
+const raiz = fileURLToPath(new URL('..', import.meta.url))
 const leer = (p) => readFileSync(join(raiz, p), 'utf8')
 const diseno = leer('app/diseno.css')
 
