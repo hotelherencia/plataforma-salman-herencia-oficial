@@ -606,7 +606,7 @@ con rol `administrador` o `admin_plataforma`) y `SUPER_ADMIN_EMAIL` (el correo i
 a esa cuenta). Al arrancar, si no hay súper administrador, esa cuenta lo es. Falla cerrado: sin ambas variables o con
 otro correo, no promueve. Después se pueden retirar las variables.
 
-**Segundo factor estricto (#461):** `MFA_ESTRICTO=1` hace que administración y dueño sin TOTP activo solo alcancen `/sesion` y `/cuenta` (para enrolarlo). Activarlo cuando cada persona ya enroló su TOTP; el súper administrador siempre es estricto.
+**Segundo factor estricto (#461):** por defecto, administración y dueño sin TOTP activo solo alcanzan `/sesion` y `/cuenta` (para enrolarlo). `MFA_ESTRICTO=0` lo relaja y es solo para desarrollo y pruebas; el súper administrador siempre es estricto. Antes de desplegar este cambio conviene que cada persona haya enrolado su TOTP: quien no lo tenga verá solo «Mi cuenta» hasta activarlo.
 
 **Jerarquía** (`servicio/roles.py`, `RANGO`): súper administrador 100 > dueño 90 > administrador 80 > administrador de
 plataforma / de hotel 60 > recepción, caja, aseo 10. Nadie crea, cambia la clave, vincula correo, revoca ni da de baja
@@ -615,8 +615,10 @@ recepción, caja y aseo; el súper administrador crea los administradores y el d
 
 **Todo cambio de rol se valida:** un alta con rol privilegiado y cualquier cambio de rol (`POST /usuarios/{id}/rol`) quedan
 pendientes hasta que los aprueba un `admin_hotel` o `administrador` que no sea quien los pidió ni el afectado
-(la administradora del hotel, `hotelherencia01@gmail.com` con rol `admin_hotel`, que **no** es súper administradora, los ve y los aprueba en `/hotel/usuarios` y en el panel → «Cambios de rol pendientes»; ahí también ve el listado de usuarios, en solo lectura). Hasta entonces la cuenta nueva está inactiva. Excepción única y
-registrada (`sin_aprobador`): aún no existe ningún aprobador activo.
+(la administradora del hotel, `hotelherencia01@gmail.com` con rol `admin_hotel`, que **no** es súper administradora, los ve y los aprueba en `/hotel/usuarios` y en el panel → «Cambios de rol pendientes»; ahí también ve el listado de usuarios, en solo lectura). Hasta entonces la cuenta nueva está inactiva. Hay dos excepciones,
+registradas (`sin_aprobador`) y con alerta: **primer arranque** (la empresa nunca ha tenido un aprobador y el cambio nombra al
+primero) y **recuperación** (no queda otro aprobador activo: el súper administrador nombra uno con `RECUPERAR_APROBADOR=1`
+en Railway; retirar la variable al terminar). Fuera de esos casos, si falta un segundo aprobador el cambio queda pendiente.
 
 Alta de la administradora del hotel (p. ej. `hotelherencia01@gmail.com`): el súper administrador crea una cuenta
 `admin_hotel` con ese correo vinculado (la primera se aplica sin aprobador; las siguientes las valida ella). Entra con

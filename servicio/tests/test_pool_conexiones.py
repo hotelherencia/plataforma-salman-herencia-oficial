@@ -155,6 +155,22 @@ class PoolDeConexionesTest(unittest.TestCase):
             self.assertFalse(self.pool.closed)
         self.assertTrue(self.pool.closed)
 
+    def test_se_recupera_si_la_base_corta_las_conexiones(self):
+        cliente = TestClient(self.app)
+        self.assertEqual(cliente.get("/sesion").status_code, 401)
+        with psycopg.connect(URL_TEST, autocommit=True) as c:  # como un reinicio de PostgreSQL
+            c.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                      "WHERE datname = current_database() AND pid <> pg_backend_pid()")
+        for _ in range(3):
+            cliente.cookies.set("sid", "inexistente")
+            self.assertLess(cliente.get("/sesion").status_code, 500)
+
+    def test_el_apagado_por_error_tambien_cierra_el_pool(self):
+        with self.assertRaises(RuntimeError):
+            with TestClient(self.app):
+                raise RuntimeError("falla ajena")
+        self.assertTrue(self.app.state.pool.closed)
+
 
 class ConfiguracionDelPoolTest(unittest.TestCase):
     def test_el_arranque_real_usa_pool_de_10_por_defecto(self):

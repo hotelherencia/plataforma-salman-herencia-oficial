@@ -3,12 +3,18 @@
 Toda asignación de un rol privilegiado en un alta, y todo cambio de rol de una cuenta existente, queda
 pendiente hasta que lo valida la administración del hotel (`admin_hotel` o `administrador`) y que no sea
 quien lo pidió ni el afectado. Mientras está pendiente la cuenta nueva está inactiva y la existente
-conserva su rol. Único caso sin segunda persona: aún no existe ningún aprobador activo (primer arranque);
-queda marcado `sin_aprobador`, auditado y alertado.
+conserva su rol.
+
+Solo hay dos casos sin segunda persona, y ambos quedan marcados `sin_aprobador`, auditados y alertados:
+- Primer arranque: la empresa nunca ha tenido un aprobador y el cambio crea justamente al primero.
+- Recuperación: no queda otro aprobador activo, lo pide el súper administrador, el cambio nombra a un
+  aprobador y quien opera el despliegue lo autorizó con RECUPERAR_APROBADOR=1 (se retira al terminar).
+Si falta un segundo aprobador fuera de esos casos, el cambio queda pendiente.
 """
 from __future__ import annotations
 
 import logging
+import os
 import uuid
 
 import psycopg
@@ -46,6 +52,32 @@ def hay_aprobador(conexion: psycopg.Connection, empresa_id: str, excluir: list[s
     ).fetchone() is not None
 
 
+def _hubo_aprobador(conexion: psycopg.Connection, empresa_id: str, afectado_id: str) -> bool:
+    """¿La empresa tiene o tuvo un aprobador, aunque esté de baja o haya cambiado de rol?"""
+    aprobadores = sorted(roles.ROLES_APROBADORES)
+    return conexion.execute(
+        "SELECT EXISTS (SELECT 1 FROM usuarios WHERE empresa_id = %s AND rol = ANY(%s) AND id <> %s) "
+        "OR EXISTS (SELECT 1 FROM cambios_rol WHERE empresa_id = %s AND (rol_anterior = ANY(%s) "
+        "OR (rol_nuevo = ANY(%s) AND estado = 'aprobado')))",
+        (empresa_id, aprobadores, afectado_id, empresa_id, aprobadores, aprobadores),
+    ).fetchone()[0]
+
+
+def _caso_sin_aprobador(conexion: psycopg.Connection, empresa_id: str, usuario_id: str, rol_nuevo: str,
+                        solicitante_id: str) -> str | None:
+    """Por qué el cambio puede aplicarse sin segunda persona, o None si debe quedar pendiente."""
+    if rol_nuevo not in roles.ROLES_APROBADORES or hay_aprobador(conexion, empresa_id, [solicitante_id, usuario_id]):
+        return None
+    if not _hubo_aprobador(conexion, empresa_id, usuario_id):
+        return "primer arranque"
+    if os.environ.get("RECUPERAR_APROBADOR") == "1":
+        fila = conexion.execute("SELECT rol FROM usuarios WHERE id = %s AND empresa_id = %s AND activo",
+                                (solicitante_id, empresa_id)).fetchone()
+        if fila and roles.es_super_admin(fila[0]):
+            return "recuperación autorizada"
+    return None
+
+
 def _aplicar(conexion: psycopg.Connection, usuario_id: str, rol_nuevo: str) -> None:
     conexion.execute("UPDATE usuarios SET rol = %s, activo = true WHERE id = %s", (rol_nuevo, usuario_id))
     seguridad.revocar_sesiones_de_usuario(conexion, usuario_id)  # ninguna sesión conserva el rol anterior
@@ -54,7 +86,10 @@ def _aplicar(conexion: psycopg.Connection, usuario_id: str, rol_nuevo: str) -> N
 def solicitar(conexion: psycopg.Connection, empresa_id: str, usuario_id: str, rol_anterior: str | None,
               rol_nuevo: str, motivo: str | None, solicitante_id: str, solicitante: str) -> dict:
     cambio_id = f"CRL-{uuid.uuid4().hex[:12]}"
-    directo = not hay_aprobador(conexion, empresa_id, [solicitante_id, usuario_id])
+    # Dos solicitudes simultáneas no pueden ser ambas «la primera».
+    conexion.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"cambios_rol:{empresa_id}",))
+    caso = _caso_sin_aprobador(conexion, empresa_id, usuario_id, rol_nuevo, solicitante_id)
+    directo = caso is not None
     conexion.execute(
         "INSERT INTO cambios_rol (id, empresa_id, usuario_id, rol_anterior, rol_nuevo, motivo, solicitado_por, "
         "estado, sin_aprobador, resuelto_por, resuelto_en) "
@@ -67,7 +102,7 @@ def solicitar(conexion: psycopg.Connection, empresa_id: str, usuario_id: str, ro
         observabilidad.evento_seguridad("cambio_rol_sin_aprobador", nivel=logging.WARNING, actor=solicitante[:64],
                                         rol_nuevo=rol_nuevo)
         seguridad.auditar(conexion, solicitante, "cambio-rol", usuario_id,
-                          f"{rol_anterior or 'alta'} -> {rol_nuevo} aplicado SIN aprobador (aún no existe)")
+                          f"{rol_anterior or 'alta'} -> {rol_nuevo} aplicado SIN aprobador ({caso})")
     else:
         seguridad.auditar(conexion, solicitante, "cambio-rol", usuario_id,
                           f"{rol_anterior or 'alta'} -> {rol_nuevo} solicitado; pendiente de validación")

@@ -958,7 +958,7 @@ def conciliacion_diaria(conexion: psycopg.Connection, empresa_id: str, fecha: da
         (fecha, empresa_id, fecha, fecha, ids),
     ).fetchall()
     por_habitacion = {f[1]: f for f in reservas}
-    tasa = iva.tasa(conexion)
+    tasa = iva.tasa_en(conexion, fecha)
     filas, ocupadas, ingreso, disponibles = [], 0, 0, 0
     alertas: list[str] = []
     for h in habitaciones:
