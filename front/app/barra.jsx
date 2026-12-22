@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation'
 import { api, useSesion } from '../lib/api'
 import { LOGO, NOMBRE_COMERCIAL } from '../lib/marca'
 import { apruebaCambiosDeRol, esAdminPlataforma, esAseo, gestionaClientes, gestionaRecepcion, veAseo } from '../lib/roles'
+import { aplazada } from '../lib/alcance'
 import { hayOperacionActiva, itemActivo, rutaInicio, seccionesVisibles } from '../lib/menu-hotel'
 import { Insignia, useContadorSolicitudes } from './hotel/_componentes/contador-solicitudes'
 
@@ -27,7 +28,7 @@ export default function BarraNav() {
   const sesion = useSesion()
   const enHotel = ruta.startsWith('/hotel')
   const visibilidad = {
-    puedeVerAgente: sesion.fase === 'ok' && gestionaRecepcion(sesion.usuario.rol),
+    puedeVerAgente: sesion.fase === 'ok' && gestionaRecepcion(sesion.usuario.rol) && !aplazada(sesion, 'asistente_ia'),
     puedeVerUsuarios: sesion.fase === 'ok' && (esAdminPlataforma(sesion.usuario.rol) || apruebaCambiosDeRol(sesion.usuario.rol)),
     puedeVerAseo: sesion.fase === 'ok' && veAseo(sesion.usuario.rol),
     puedeVerClientes: sesion.fase === 'ok' && gestionaClientes(sesion.usuario.rol),
@@ -36,7 +37,7 @@ export default function BarraNav() {
   }
   const secciones = enHotel ? seccionesVisibles(visibilidad) : []
   // #353: insignia de solicitudes por responder (recepción y administración del hotel).
-  const contador = useContadorSolicitudes(enHotel && visibilidad.puedeVerAgente)
+  const contador = useContadorSolicitudes(enHotel && sesion.fase === 'ok' && gestionaRecepcion(sesion.usuario.rol))
   const operacionActiva = hayOperacionActiva(ruta, visibilidad)
   const [abierto, setAbierto] = useState(false)
   const botonRef = useRef(null)

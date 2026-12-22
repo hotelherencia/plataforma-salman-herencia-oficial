@@ -103,11 +103,12 @@ class PoliticasDominioTest(unittest.TestCase):
         self.assertEqual(calc["total_recargos_clp"], 0)
         # Definición 21-11-2026: sin cunas ni camas adicionales.
         self.assertEqual(calc["avisos"][0]["motivo"], "no_permitida")
-        # Si se habilita cama adicional pero sin precio confirmado, no inventa monto.
+        # C01 (22-12-2026): ni una política guardada con cama habilitada y recargo la reabre.
         cuerpo["ninos_cama"]["cama_adicional_permitida"] = True
+        cuerpo["ninos_cama"]["recargo_cama_adicional"] = {"modo": "monto_clp", "valor": 15000, "por": "noche"}
         calc2 = politicas.calcular_recargos(cuerpo, 55000, 2, {"cama_adicional": True})
         self.assertEqual(calc2["total_recargos_clp"], 0)
-        self.assertEqual(calc2["avisos"][0]["motivo"], "pendiente_de_confirmar")
+        self.assertEqual(calc2["avisos"][0]["motivo"], "no_permitida")
 
     def test_publica_oculta_pasos_internos(self):
         vista = politicas.vista_publica({

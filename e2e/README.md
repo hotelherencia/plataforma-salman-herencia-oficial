@@ -120,3 +120,8 @@ FRONT_URL=http://127.0.0.1:3000 API_URL=http://127.0.0.1:8080 E2E_DB_URL=postgre
 - Antes de las 14:00 la Llegada se registra como anticipada y el recorrido suma ese cobro.
 
 `e2e-leads.mjs` publica desde la landing: arrancar la API con `ORIGEN_LANDING=http://127.0.0.1:4173`.
+
+**Funciones aplazadas en la V1 (C01, 22-12-2026).** El arranque real apaga compras y proveedores,
+mantención preventiva, contabilidad avanzada y el asistente con IA (`servicio/alcance.py`). Las suites que
+las prueban necesitan encenderlas en la API: `e2e-agente.mjs` con `FUNCIONES_REACTIVADAS=asistente_ia` y
+`e2e-funciones.mjs` con `FUNCIONES_REACTIVADAS=compras` (o `todas`).

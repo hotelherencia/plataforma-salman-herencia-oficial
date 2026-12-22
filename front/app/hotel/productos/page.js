@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, clp, mensajeDeError, MarcoHotel, Campo, CampoSelect, useSesion } from '../../../lib/api'
 import { esAdminHotel } from '../../../lib/roles'
+import { aplazada } from '../../../lib/alcance'
 import { CATEGORIAS_PRODUCTO } from '../_componentes/selector-producto'
 import { ImportarProductos } from '../_componentes/importar-productos'
 import { ReposicionStock } from '../_componentes/reposicion-stock'
@@ -33,6 +34,9 @@ export default function Productos() {
   const esAdmin = sesion.fase === 'ok' && esAdminHotel(sesion.usuario.rol)
   const [lista, setLista] = useState(null)
   const [pestana, setPestana] = useState('catalogo')
+  // C01: cargar desde factura es parte de compras y proveedores (aplazada en la V1).
+  const conCompras = !aplazada(sesion, 'compras')
+  const pestanas = PESTANAS.filter(([id]) => id !== 'factura' || conCompras)
   const [alta, setAlta] = useState({ nombre: '', categoria: 'minibar', precio_clp: '', controla_stock: false, stock: '0', stock_minimo: '0', codigo: '' })
   const [seleccionadoId, setSeleccionadoId] = useState(null)
   const [panelAccion, setPanelAccion] = useState(null) // 'precio' | 'stock' | null
@@ -145,7 +149,7 @@ export default function Productos() {
   return (
     <MarcoHotel titulo="Productos y stock">
       <div className={css.pestanas} role="tablist" aria-label="Secciones de productos">
-        {PESTANAS.map(([id, nombre]) => (
+        {pestanas.map(([id, nombre]) => (
           <button
             key={id}
             type="button"
@@ -165,7 +169,7 @@ export default function Productos() {
           <ReposicionStock alCambiar={cargar} />
         </div>
       )}
-      {pestana !== 'catalogo' && pestana !== 'reposicion' && (
+      {pestana !== 'catalogo' && pestana !== 'reposicion' && (pestana !== 'factura' || conCompras) && (
         <div role="tabpanel" id={`panel-${pestana}`} aria-labelledby={`pestana-${pestana}`}>
           <ImportarProductos fuente={pestana} alCargar={cargar} />
         </div>
@@ -352,7 +356,7 @@ export default function Productos() {
             )}
 
             <p className="nota-chica">
-              ¿Llegó mercadería? Usa «Cargar desde factura», «Pegar planilla» o «Lector de códigos» para sumar todo el stock de una vez.
+              ¿Llegó mercadería? Usa {conCompras ? '«Cargar desde factura», ' : ''}«Pegar planilla» o «Lector de códigos» para sumar todo el stock de una vez.
             </p>
           </section>
         </div>

@@ -4,12 +4,14 @@ import { useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { api, mensajeDeError, useSesion } from '../../lib/api'
 import { gestionaRecepcion } from '../../lib/roles'
+import { aplazada } from '../../lib/alcance'
 
 /* HerencIA — Copiloto operativo interno en solo lectura: ve disponibilidad actual, pendientes
    del día, guías por pantalla y ayuda a redactar mensajes o reportes (sin exponer PII al modelo). */
 
 export function visibleAsistente(ruta, sesion) {
-  return Boolean(ruta && ruta.startsWith('/hotel') && sesion?.fase === 'ok' && gestionaRecepcion(sesion.usuario?.rol))
+  return Boolean(ruta && ruta.startsWith('/hotel') && sesion?.fase === 'ok' && gestionaRecepcion(sesion.usuario?.rol)
+    && !aplazada(sesion, 'asistente_ia'))
 }
 
 export function sugerenciasParaRuta(ruta) {

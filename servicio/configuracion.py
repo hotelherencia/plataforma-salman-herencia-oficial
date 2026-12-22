@@ -9,6 +9,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import alcance
+
 RAIZ = Path(__file__).resolve().parents[1]
 
 
@@ -103,6 +105,9 @@ class Configuracion:
     # prueba, que nunca se cierran y acumularían conexiones). El arranque real
     # lo enciende con DB_POOL_MAX (por defecto 10).
     pool_max: int = 0
+    # C01 (22-12-2026): funciones construidas que la V1 aplaza (servicio/alcance.py). Vacío = todo
+    # encendido, que es lo que usan las apps de prueba; el arranque real apaga las aplazadas.
+    funciones_aplazadas: frozenset[str] = frozenset()
 
 
 def _normalizar_origenes(valor: str | None) -> str | None:
@@ -174,4 +179,5 @@ def cargar_desde_entorno() -> Configuracion:
         en_vercel=os.environ.get("VERCEL", "") == "1",
         tareas_de_fondo=os.environ.get("VERCEL", "") != "1" and os.environ.get("TAREAS_DE_FONDO", "1") != "0",
         pool_max=0 if os.environ.get("VERCEL", "") == "1" else max(0, int(os.environ.get("DB_POOL_MAX") or "10")),
+        funciones_aplazadas=alcance.aplazadas_desde_entorno(os.environ.get("FUNCIONES_REACTIVADAS")),
     )

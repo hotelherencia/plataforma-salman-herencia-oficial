@@ -212,7 +212,8 @@ try {
     return 'TOTP activo y login con código'
   })
 
-  const ITEMS_OP = ['Panel', 'Ocupación', 'Estado de habitaciones', 'Reservas', 'Solicitudes y leads', 'Agente', 'Llegada', 'Salida', 'Caja y pagos', 'Configuración']
+  // C01 (22-12-2026): el Agente (asistente con IA) está aplazado en la V1 y no aparece en el menú.
+  const ITEMS_OP = ['Panel', 'Ocupación', 'Estado de habitaciones', 'Reservas', 'Solicitudes y leads', 'Llegada', 'Salida', 'Caja y pagos', 'Configuración']
   await caso('MENU-01', '/', 'recorrido del menú nuevo en escritorio', 'administrador', 'cada ítem abre su pantalla, sin Políticas sueltas ni Tipos en la barra', async () => {
     await entrarModuloHotel(admin)
     const barra = await admin.locator('aside.barra').innerText()
@@ -399,7 +400,7 @@ try {
     return 'separación de roles: hotel sin Usuarios ni editor de IVA; plataforma con ambos'
   })
 
-  await caso('ROL-02', '/hotel/usuarios', 'recepción no administra usuarios y no ve Agente? espera Agente sí, Usuarios no', 'recepcion', 'sin Usuarios en el menú; Agente visible', async () => {
+  await caso('ROL-02', '/hotel/usuarios', 'recepción no administra usuarios; el Agente está aplazado en la V1', 'recepcion', 'sin Usuarios ni Agente en el menú', async () => {
     const ctx = await navegador.newContext({ viewport: { width: 1440, height: 900 } })
     const page = await ctx.newPage(); instrumentar(page)
     await loginUi(page, RECEP[0], RECEP[2])
@@ -407,7 +408,7 @@ try {
     const barra = await page.locator('aside.barra').innerText()
     await evidencia(page, 'recepcion-menu')
     if (barra.includes('Usuarios')) throw new Error('recepción ve Usuarios')
-    if (!barra.includes('Agente')) throw new Error('recepción no ve Agente')
+    if (barra.includes('Agente')) throw new Error('recepción ve el Agente aplazado')
     await page.goto(`${FRONT}/hotel/configuracion?seccion=politicas`)
     await page.waitForTimeout(1000)
     const t = await textoMain(page)

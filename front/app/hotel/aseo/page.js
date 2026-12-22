@@ -9,6 +9,7 @@ import { BarraContextual, SelectorFila } from '../_componentes/barra-contextual'
 import { Checklists } from '../_componentes/checklists'
 import { ListaIncidencias, ReporteIncidencia } from '../_componentes/incidencias'
 import Mantenciones from '../_componentes/mantenciones'
+import { aplazada } from '../../../lib/alcance'
 import Comunicados from '../_componentes/comunicados'
 import Turnos from '../_componentes/turnos'
 import Biblioteca from '../_componentes/biblioteca'
@@ -240,7 +241,7 @@ export default function Aseo() {
       <Comunicados />
       <Turnos usuario={sesion.usuario?.usuario} />
       <Biblioteca />
-      <Mantenciones />
+      {!aplazada(sesion, 'mantencion') && <Mantenciones />}
       <Checklists puedeCrear={anota} />
       <ReporteIncidencia alGuardar={() => setVersionIncidencias((v) => v + 1)} />
       <ListaIncidencias puedeCerrar={anota} version={versionIncidencias} />
