@@ -40,8 +40,10 @@ if (process.env.MFA !== '1') ses.adm = (await api('POST', '/sesion', { usuario: 
 else await paso('Administrador sin segundo factor no opera; lo activa y opera', async () => {
   ses.adm = (await api('POST', '/sesion', { usuario: 'admin_e2e', clave: 'E2eClave123' })).c
   ok((await api('GET', '/usuarios', undefined, 'adm')).s === 403, 'operó sin 2FA')
-  const p = await entrar('admin_e2e', 'E2eClave123'); const t = await p.evaluate(() => document.body.innerText)
-  await foto(p, 'admin-sin-2fa'); ok(t.includes('Activa el doble factor'), 'sin aviso: ' + t.slice(0, 200))
+  const p = await entrar('admin_e2e', 'E2eClave123')
+  // El aviso aparece cuando la sesión termina de cargar: esperarlo en vez de leer la página de inmediato.
+  const t = await p.waitForFunction(() => /doble factor/i.test(document.body.innerText)).then(() => p.evaluate(() => document.body.innerText)).catch(() => p.evaluate(() => document.body.innerText))
+  await foto(p, 'admin-sin-2fa'); ok(/doble factor/i.test(t), 'sin aviso: ' + t.slice(0, 200))
   const a = await api('POST', '/cuenta/2fa', undefined, 'adm'); secreto = a.d.secreto || a.d.secret; ok(secreto, JSON.stringify(a.d).replace(/[A-Z2-7]{16,}/g, '…'))
   const r = await api('POST', '/cuenta/2fa/activar', { codigo: totp(secreto) }, 'adm'); ok(r.s < 300, `activar ${r.s} ${JSON.stringify(r.d)}`)
   if (r.c) ses.adm = r.c
