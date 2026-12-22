@@ -129,8 +129,10 @@ try {
     const llegada = await page.getByLabel('Llegada').inputValue()
     const salida = await page.getByLabel('Salida').inputValue()
     const personas = await page.getByLabel('Personas').inputValue()
-    esperar(llegada === MANANA, `Llegada=${llegada}`)
-    esperar(salida === EN_4, `Salida=${salida}`)
+    // Los campos de fecha muestran el formato chileno dd/mm/aaaa (UI/UX 2026-11-19).
+    const chileno = (iso) => iso.split('-').reverse().join('/')
+    esperar(llegada === chileno(MANANA), `Llegada=${llegada}`)
+    esperar(salida === chileno(EN_4), `Salida=${salida}`)
     esperar(personas === '3', `Personas=${personas}`)
     await evidencia(page, 'pub-07-reservar-precargado')
     return page.url()

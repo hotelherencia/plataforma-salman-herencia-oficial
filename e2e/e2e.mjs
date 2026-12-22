@@ -523,11 +523,12 @@ try {
     // La reserva en estadía no se puede cancelar (409)…
     const r = await api('POST', `/hotel/reservas/${reservaId}/cancelacion`, { cookie: cookieRecepcion, clave: K('e2e-cancel-est'), cuerpo: {} })
     if (r.estado !== 409) throw new Error(`en_estadia cancelable: ${r.estado}`)
-    // …y una con llegada < 48 h desde «ahora» sí, con penalidad.
+    // …y una con llegada hoy sí, con penalidad: con el plazo de 24 h siempre queda fuera de plazo.
+    // (Con llegada mañana dependía de la hora: antes de la hora de llegada seguía dentro de plazo.)
     const futura = await api('POST', '/hotel/reservas', {
       cookie: cookieRecepcion,
       clave: K('e2e-res-corta'),
-      cuerpo: { habitacion_id: HAB_B, inicio: EN_1_DIA, fin: EN_30_DIAS, huesped: { nombre: 'Cancelación Corta' } },
+      cuerpo: { habitacion_id: HAB_B, inicio: sumarDias(HOY, 0), fin: EN_30_DIAS, huesped: { nombre: 'Cancelación Corta' } },
     })
     reservaCortaId = futura.datos.reserva_id
     const cancelada = await api('POST', `/hotel/reservas/${reservaCortaId}/cancelacion`, { cookie: cookieRecepcion, clave: K('e2e-cancel-corta'), cuerpo: {} })
