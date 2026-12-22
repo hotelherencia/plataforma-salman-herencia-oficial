@@ -153,7 +153,7 @@ class AsistenteTest(unittest.TestCase):
     def _solicitud(self, n):
         return self.pub.post("/publico/solicitudes", headers={"Idempotency-Key": f"pub-asist-{n}-xxxxxxxxxxxxxx"}, json={
             "tipo": "doble", "inicio": str(HOY + timedelta(days=5)), "fin": str(HOY + timedelta(days=7)),
-            "personas": 2, "huesped_nombre": "Ana Prueba", "huesped_contacto": "ana@example.com"})
+            "personas": 2, "huesped_nombre": "Ana Prueba", "huesped_contacto": "ana@example.com · Doc: 12.345.678-5"})
 
     def test_solicitud_publica_crea_borrador_en_el_agente_sin_pii(self):
         self.assertEqual(self._solicitud(1).status_code, 201)

@@ -3,9 +3,11 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { api, alRechazar, clp, mensajeDeError, camposFaltantes, MarcoHotel, SalidaJson, Campo, CampoSelect, useClaveOperacion } from '../../../lib/api'
+import { LimpiarMensajes } from '../_componentes/limpiar-mensajes'
 import Subnav from '../_componentes/subnav'
 import { CampoDocumento, SelectorUnidad } from '../_componentes/campos-recepcion'
 import { validarDocumento } from '../../../lib/documento'
+import { contactoParaEnviar, contactoRequerido, errorContacto } from '../../../lib/contacto'
 import { SUBNAV_RESERVAS } from '../../../lib/menu-hotel'
 
 function filaHabitacion(inicio = '', fin = '', titularAloja = false) {
@@ -18,6 +20,18 @@ function filaHabitacion(inicio = '', fin = '', titularAloja = false) {
     ninos: '0',
     titular_aloja: titularAloja,
   }
+}
+
+/** Correo y teléfono del huésped o titular: al menos uno. En provisoria no se piden (no se guardan). */
+function CamposContacto({ campos, alCambiar }) {
+  if (campos.es_huesped_provisorio) return null
+  return (
+    <>
+      <p className="nota-clave" id="nota-contacto">Contacto del huésped o titular: escribe al menos uno, correo o teléfono.</p>
+      <Campo etiqueta="Correo" type="email" inputMode="email" autoComplete="email" aria-describedby="nota-contacto" value={campos.correo} onChange={(e) => alCambiar({ correo: e.target.value })} />
+      <Campo etiqueta="Teléfono / WhatsApp" type="tel" inputMode="tel" autoComplete="tel" aria-describedby="nota-contacto" value={campos.telefono} onChange={(e) => alCambiar({ telefono: e.target.value })} />
+    </>
+  )
 }
 
 export default function Reserva() {
@@ -65,6 +79,7 @@ export default function Reserva() {
       habitacion_id: hab || c.habitacion_id,
       inicio: ini || c.inicio,
       fin: fin || c.fin,
+      personas: params.get('personas') || c.personas,
       hora_llegada: params.get('hora_llegada') || c.hora_llegada,
       hora_salida: params.get('hora_salida') || c.hora_salida,
     }))
@@ -99,7 +114,7 @@ export default function Reserva() {
     e.preventDefault()
     setError('')
     setSalida(null)
-    const falta = camposFaltantes([[campos.inicio, 'Llegada'], [campos.fin, 'Salida'], [campos.habitacion_id, 'Habitación'], [campos.nombre, campos.es_huesped_provisorio ? 'Empresa o institución provisoria' : 'Nombre del huésped']])
+    const falta = camposFaltantes([[campos.inicio, 'Llegada'], [campos.fin, 'Salida'], [campos.habitacion_id, 'Habitación'], [campos.nombre, campos.es_huesped_provisorio ? 'Empresa o institución provisoria' : 'Nombre del huésped'], ...contactoRequerido(campos)])
     if (falta) { setError(falta); return }
     // #367: el documento es obligatorio salvo reserva provisoria de empresa/institución (SPEC-PROV-01).
     let doc = { ok: true, valor: null }
@@ -107,18 +122,13 @@ export default function Reserva() {
       doc = validarDocumento(campos.documento_tipo, campos.documento)
       if (!doc.ok) { setError(doc.error); return }
     }
-    // #454: contacto opcional, pero si se escribe debe ser válido.
-    const correo = campos.correo.trim()
-    if (correo && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(correo)) { setError('Revisa el correo: parece incompleto.'); return }
-    const telefono = campos.telefono.trim()
-    const digitos = telefono.replace(/\D/g, '')
-    if (telefono && (digitos.length < 8 || digitos.length > 15)) { setError('El teléfono debe tener entre 8 y 15 dígitos.'); return }
+    const contactoMalo = errorContacto(campos)
+    if (contactoMalo) { setError(contactoMalo); return }
     try {
       const cuerpoHuesped = {
         nombre: campos.nombre,
         ...(doc.valor ? { documento: doc.valor, documento_tipo: campos.documento_tipo } : {}),
-        ...(correo ? { correo } : {}),
-        ...(telefono ? { telefono } : {}),
+        ...contactoParaEnviar(campos),
       }
       const r = await api('/hotel/reservas', {
         metodo: 'POST',
@@ -153,13 +163,15 @@ export default function Reserva() {
     e.preventDefault()
     setError('')
     setSalida(null)
-    const falta = camposFaltantes([[campos.nombre, campos.es_huesped_provisorio ? 'Empresa o institución provisoria' : 'Nombre del titular']])
+    const falta = camposFaltantes([[campos.nombre, campos.es_huesped_provisorio ? 'Empresa o institución provisoria' : 'Nombre del titular'], ...contactoRequerido(campos)])
     if (falta) { setError(falta); return }
     let doc = { ok: true, valor: null }
     if (!campos.es_huesped_provisorio || campos.documento.trim()) {
       doc = validarDocumento(campos.documento_tipo, campos.documento)
       if (!doc.ok) { setError(doc.error); return }
     }
+    const contactoMalo = errorContacto(campos)
+    if (contactoMalo) { setError(contactoMalo); return }
     for (let i = 0; i < habitacionesGrupo.length; i += 1) {
       const h = habitacionesGrupo[i]
       if (!h.inicio || !h.fin || !h.habitacion_id) {
@@ -175,6 +187,7 @@ export default function Reserva() {
           titular: {
             nombre: campos.nombre,
             ...(doc.valor ? { documento: doc.valor, documento_tipo: campos.documento_tipo } : {}),
+            ...contactoParaEnviar(campos),
           },
           canal: campos.canal || 'recepcion',
           ...(campos.convenio_id ? { convenio_id: campos.convenio_id } : {}),
@@ -202,12 +215,6 @@ export default function Reserva() {
     } catch {
       setError('No se pudo conectar con el servidor. Intenta nuevamente en unos minutos.')
     }
-  }
-
-  function nuevaOperacion() {
-    setSalida(null)
-    setError('')
-    renovarClave()
   }
 
   return (
@@ -313,8 +320,7 @@ export default function Reserva() {
             <Campo etiqueta="Hora de llegada" type="time" value={campos.hora_llegada} onChange={(e) => setCampos({ ...campos, hora_llegada: e.target.value })} />
             <Campo etiqueta="Hora de salida" type="time" value={campos.hora_salida} onChange={(e) => setCampos({ ...campos, hora_salida: e.target.value })} />
             <Campo etiqueta={campos.es_huesped_provisorio ? 'Empresa o institución provisoria' : 'Huésped'} value={campos.nombre} onChange={(e) => setCampos({ ...campos, nombre: e.target.value })} />
-            <Campo etiqueta="Correo del huésped (para confirmar)" type="email" inputMode="email" autoComplete="email" value={campos.correo} onChange={(e) => setCampos({ ...campos, correo: e.target.value })} />
-            <Campo etiqueta="Teléfono / WhatsApp" type="tel" inputMode="tel" autoComplete="tel" value={campos.telefono} onChange={(e) => setCampos({ ...campos, telefono: e.target.value })} />
+            <CamposContacto campos={campos} alCambiar={(cambio) => setCampos((c) => ({ ...c, ...cambio }))} />
             <CampoSelect etiqueta="Canal de origen" value={campos.canal} onChange={(e) => setCampos({ ...campos, canal: e.target.value })}>
               <option value="recepcion">Recepción (presencial)</option>
               <option value="telefono">Teléfono</option>
@@ -360,6 +366,7 @@ export default function Reserva() {
               Reserva provisoria a nombre de empresa o institución (cargar pasajeros reales en la Llegada)
             </label>
             <Campo etiqueta={campos.es_huesped_provisorio ? 'Empresa o institución provisoria' : 'Nombre del titular'} value={campos.nombre} onChange={(e) => setCampos({ ...campos, nombre: e.target.value })} />
+            <CamposContacto campos={campos} alCambiar={(cambio) => setCampos((c) => ({ ...c, ...cambio }))} />
             <CampoDocumento
               tipo={campos.documento_tipo}
               numero={campos.documento}
@@ -446,9 +453,9 @@ export default function Reserva() {
       )}
 
       <span className="nota-clave nota-idempotencia" aria-hidden="true"><code>{clave}</code></span>
-      <button onClick={nuevaOperacion} className="boton-secundario">Nueva operación</button>
       {error && <p role="alert" className="alerta">{error}</p>}
       <SalidaJson datos={salida} />
+      <LimpiarMensajes visible={Boolean(salida || error)} alLimpiar={() => { setSalida(null); setError('') }} />
     </MarcoHotel>
   )
 }

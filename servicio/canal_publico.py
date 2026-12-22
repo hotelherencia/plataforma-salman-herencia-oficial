@@ -19,6 +19,7 @@ import psycopg
 
 from . import ajustes
 from . import avisos
+from . import documento
 from . import roles
 from . import entrada_publica
 from . import precios
@@ -63,6 +64,48 @@ class TopePorCliente(SinCupoOSinTarifa):
     """409 (#348): el cliente ya alcanzó el tope de solicitudes del período."""
 
 
+# Orden en que el canal público (web y HerencIA) ofrece los tipos a 1 y 2 huéspedes:
+# las piezas más grandes se guardan para grupos y solo aparecen cuando no queda otra.
+# Cada escalón se ofrece solo si ninguno de los anteriores tiene cupo. Recepción
+# (/hotel/oferta) no usa esta regla: ve y asigna cualquier pieza.
+ESCALONES_POR_HUESPEDES: dict[int, tuple[tuple[str, ...], ...]] = {
+    1: (("single",), ("doble",), ("matrimonial",), ("matrimonial_mas_1",), ("triple",)),
+    2: (("doble", "matrimonial"), ("matrimonial_mas_1",), ("triple",)),
+}
+
+
+def tipos_ofrecidos(items: list[dict], personas: int) -> frozenset[str] | None:
+    """Tipos que se ofrecen a `personas` según el escalonamiento, o None si no se
+    filtra (3 o más personas, o ningún tipo del escalonamiento tiene cupo)."""
+    escalones = ESCALONES_POR_HUESPEDES.get(personas)
+    if not escalones:
+        return None
+    con_cupo = {item.get("tipo") for item in items}
+    for escalon in escalones:
+        if con_cupo.intersection(escalon):
+            return frozenset(escalon)
+    return None
+
+
+_NOMBRE_TIPO = {
+    "single": "Single", "doble": "Doble", "matrimonial": "Matrimonial",
+    "matrimonial_mas_1": "Matrimonial + 1 cama", "triple": "Triple",
+}
+
+
+def _en_orden(tipos: frozenset[str], personas: int) -> list[str]:
+    orden = [t for escalon in ESCALONES_POR_HUESPEDES.get(personas, ()) for t in escalon]
+    return sorted(tipos, key=lambda t: orden.index(t) if t in orden else len(orden))
+
+
+def filtrar_por_huespedes(items: list[dict], personas: int) -> list[dict]:
+    """Deja solo los ítems del primer escalón con cupo (ver ESCALONES_POR_HUESPEDES)."""
+    permitidos = tipos_ofrecidos(items, personas)
+    if permitidos is None:
+        return list(items)
+    return [item for item in items if item.get("tipo") in permitidos]
+
+
 def contacto_normalizado(contacto: str) -> str:
     """Correo en minúsculas o teléfono como +dígitos (misma regla que la migración 0030).
     Si el contacto trae el formato estructurado `correo · Tel: ... · Doc: ...`, toma la base."""
@@ -100,6 +143,42 @@ def extraer_contacto(contacto: str) -> dict:
         "huesped_telefono": telefono,
         "huesped_documento": doc.group(1).strip() if doc else None,
     }
+
+
+_PATRON_DOC = re.compile(r"(Doc:\s*)([^·]+)", re.IGNORECASE)
+
+
+def exigir_documento(contacto: str, obligatorio: bool = True) -> str:
+    """La solicitud pública exige el documento del titular (`· Doc: …`): RUT con
+    dígito verificador o pasaporte (mismas reglas que recepción, servicio/documento.py).
+    Devuelve el contacto con el documento normalizado (12.345.678-5 o pasaporte en
+    mayúsculas). Sin documento o con uno inválido → SolicitudInvalida (422).
+    Con obligatorio=False (reintento idempotente de una solicitud ya creada) solo
+    normaliza si puede, para que el cuerpo coincida con el original."""
+    texto = contacto or ""
+    encontrado = _PATRON_DOC.search(texto)
+    numero = encontrado.group(2).strip() if encontrado else ""
+    if not numero:
+        if obligatorio:
+            raise SolicitudInvalida("el RUT o pasaporte es obligatorio")
+        return texto
+    try:
+        normalizado = documento.normalizar_rut(numero)
+    except documento.DocumentoInvalido:
+        try:
+            normalizado = documento.normalizar_pasaporte(numero)
+        except documento.DocumentoInvalido:
+            if obligatorio:
+                raise SolicitudInvalida(
+                    "RUT o pasaporte inválido: el RUT debe tener su dígito verificador (12.345.678-5) "
+                    "y el pasaporte de 6 a 12 letras o números"
+                )
+            return texto
+    inicio, fin = encontrado.span(2)
+    # Se conserva lo que sigue al documento (otro « · …»), solo cambia el número.
+    resto = texto[inicio:fin]
+    espacio_final = resto[len(resto.rstrip()):]
+    return texto[:inicio] + normalizado + espacio_final + texto[fin:]
 
 
 def _exigir_tope(conexion: psycopg.Connection, empresa_id: str, contacto: str) -> None:
@@ -361,6 +440,8 @@ def disponibilidad(
     # #346 (criterio 3): el visitante nunca recibe un número de habitación; ve
     # una línea por unidad libre con su tipo y precio, y el hotel asigna al convertir.
     resultado["oferta"] = [{k: v for k, v in item.items() if k != "habitacion_id"} for item in resultado["oferta"]]
+    # A 1 y 2 huéspedes solo se ofrece el primer escalón de tipos con cupo.
+    resultado["oferta"] = filtrar_por_huespedes(resultado["oferta"], personas)
     return resultado
 
 
@@ -432,6 +513,12 @@ def crear_solicitud(
     oferta = reservas_db.oferta(conexion, inicio, fin, personas, datetime.now(), empresa_id=empresa_id)
     if not any(item["tipo"] == tipo for item in oferta["oferta"]):
         raise SinCupoOSinTarifa(_motivo_sin_cupo(conexion, tipo, inicio, fin))
+    permitidos = tipos_ofrecidos(oferta["oferta"], personas)
+    if permitidos is not None and tipo not in permitidos:
+        # Hay cupo, pero a esa cantidad de personas se le ofrece otro tipo (mismo criterio que /publico/disponibilidad).
+        quien = "1 persona" if personas == 1 else f"{personas} personas"
+        nombres = " o ".join(_NOMBRE_TIPO.get(t, t) for t in _en_orden(permitidos, personas))
+        raise SinCupoOSinTarifa(f"para {quien} en esas fechas ofrecemos la habitación {nombres}; elige ese tipo")
 
     # #348: tope por cliente (después del reintento idempotente, que no cuenta).
     normalizado = contacto_normalizado(contacto)

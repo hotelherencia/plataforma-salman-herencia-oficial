@@ -643,6 +643,8 @@ def procesar(
                 argumentos["personas"], datetime.now(),
                 empresa_id=consulta["empresa_id"], extras=extras or None,
             )
+            # Mismo escalonamiento que la web: a 1 y 2 huéspedes no se ofrecen piezas más grandes si hay menores.
+            oferta["oferta"] = canal_publico.filtrar_por_huespedes(oferta["oferta"], argumentos["personas"])
             resultados["consultar_disponibilidad"] = oferta
             resultados["rango"] = {
                 "inicio": argumentos["inicio"], "fin": argumentos["fin"],
@@ -797,6 +799,7 @@ def _recotizar(conexion, borrador: dict, actor: str) -> dict:
         argumentos["personas"], datetime.now(),
         empresa_id=empresa_id, extras=extras or None,
     )
+    oferta["oferta"] = canal_publico.filtrar_por_huespedes(oferta["oferta"], argumentos["personas"])
     items = oferta.get("oferta") or []
     item_nuevo = borrador["campos"].get("item", 0)
     def _sin_vigencia(texto: str) -> str:

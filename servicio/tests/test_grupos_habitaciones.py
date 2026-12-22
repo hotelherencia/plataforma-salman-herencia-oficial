@@ -164,6 +164,39 @@ class GruposHabitacionesTest(unittest.TestCase):
         # Grupo inexistente -> 403 sin revelar existencia
         self.assertEqual(self.recep.get("/hotel/grupos/GRP-NOEXISTE").status_code, 403)
 
+    def _grupo_de_dos(self, titular, **extra):
+        rango = {"inicio": HOY.isoformat(), "fin": (HOY + timedelta(days=1)).isoformat()}
+        r = self.recep.post("/hotel/grupos", headers=self._idem(), json={
+            "titular": titular, **extra,
+            "habitaciones": [{"habitacion_id": "HAB-G1", **rango, "titular_aloja": True},
+                             {"habitacion_id": "HAB-G2", **rango, "titular_aloja": False}]})
+        self.assertEqual(r.status_code, 201, r.text)
+        return [x["reserva_id"] for x in r.json()["reservas"]]
+
+    def test_contacto_del_titular_vale_en_todas_las_habitaciones(self):
+        """También en la habitación donde el titular no duerme."""
+        ids = self._grupo_de_dos({"nombre": "Carlos Contacto", "documento": "12.345.678-5", "documento_tipo": "rut",
+                                  "correo": "Carlos@Example.com", "telefono": "9 1234 5678"})
+        for rid in ids:
+            m = self.recep.get(f"/hotel/reservas/{rid}/mensajes").json()
+            self.assertEqual(m["contacto"], {"correo": "carlos@example.com", "telefono": "+56912345678"})
+            self.assertIsNone(m["alerta"])
+
+    def test_contacto_parcial_no_borra_el_que_ya_tenia_el_titular(self):
+        titular = {"nombre": "Carlos Contacto", "documento": "12.345.678-5", "documento_tipo": "rut"}
+        with psycopg.connect(URL_TEST) as c:
+            c.execute("INSERT INTO huespedes (id, empresa_id, nombre, documento_tipo, documento, correo) VALUES "
+                      "('HSP-CONTACTO', 'EMP-SINTETICA-001', 'Carlos Contacto', 'rut', '12.345.678-5', 'previo@example.com')")
+            c.commit()
+        rid = self._grupo_de_dos({**titular, "telefono": "9 1234 5678"})[1]
+        m = self.recep.get(f"/hotel/reservas/{rid}/mensajes").json()
+        self.assertEqual(m["contacto"], {"correo": "previo@example.com", "telefono": "+56912345678"})
+
+    def test_grupo_provisorio_sin_contacto_se_crea(self):
+        ids = self._grupo_de_dos({"nombre": "Institución Prueba"}, es_huesped_provisorio=True)
+        m = self.recep.get(f"/hotel/reservas/{ids[0]}/mensajes").json()
+        self.assertEqual(m["contacto"], {"correo": None, "telefono": None})
+
     def test_crear_grupo_rollback_atomico_si_segunda_habitacion_sin_cupo(self):
         inicio = HOY.isoformat()
         fin = (HOY + timedelta(days=2)).isoformat()

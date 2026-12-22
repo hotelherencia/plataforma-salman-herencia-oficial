@@ -101,7 +101,7 @@ class EntradaPublicaSeguraTest(LeadsBaseTest):
         self.assertNotIn("habitacion_id", oferta["oferta"][0])
         base = {"tipo": oferta["oferta"][0]["tipo"], "inicio": MANANA.isoformat(),
                 "fin": EN_3.isoformat(), "personas": 2, "huesped_nombre": "Ana\u0000 Sintética",
-                "huesped_contacto": "ana@example.test"}
+                "huesped_contacto": "ana@example.test · Doc: 12.345.678-5"}
         extra = self.anonima.post("/publico/solicitudes", json={**base, "estado": "confirmada"},
                                   headers={"Idempotency-Key": self.clave()})
         self.assertEqual(extra.status_code, 422)

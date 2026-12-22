@@ -247,6 +247,10 @@ class RegresionPreciosMigraciones1ATest(unittest.TestCase):
                     self.assertEqual(_esencia_precios(reservas_db.oferta(conexion, *combinacion, AHORA)),
                                      _esencia_precios(esperado), f"{etiqueta}: oferta {combinacion}")
                 for combinacion, esperado in antes["publica"].items():
+                    # El canal público solo ofrece a 1 y 2 huéspedes el primer escalón de tipos con cupo
+                    # (la oferta completa ya se comparó arriba): aquí se verifica que los precios no cambian.
+                    esperado = {**esperado, "oferta": canal_publico.filtrar_por_huespedes(
+                        esperado["oferta"], combinacion[2])}
                     self.assertEqual(_esencia_precios(canal_publico.disponibilidad(conexion, *combinacion, AHORA), True),
                                      _esencia_precios(esperado, True), f"{etiqueta}: /reservar {combinacion}")
                 for (hid, llegada, salida), (sin_tarifa, precio) in antes["estadias"].items():
@@ -276,7 +280,7 @@ class RegresionPreciosMigraciones1ATest(unittest.TestCase):
                              0, "todas las tarifas heredadas quedan archivadas")
             bases = dict(conexion.execute("SELECT id, precio_base_clp FROM tipos_habitacion").fetchall())
             self.assertEqual(bases, {"single": 47000, "doble": 55000, "matrimonial": 55000,
-                                     "matrimonial_mas_1": 55000, "triple": 65000, "suite_prueba": None})
+                                     "matrimonial_mas_1": 65000, "triple": 65000, "suite_prueba": None})
             propios = dict(conexion.execute(
                 "SELECT id, precio_propio_clp FROM habitaciones WHERE precio_propio_clp IS NOT NULL").fetchall())
             self.assertEqual(propios, {"HAB-05": 58000, "HAB-SINT-102": 40000})

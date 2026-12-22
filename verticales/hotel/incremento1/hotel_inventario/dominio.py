@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from enum import Enum
 
 
@@ -32,6 +32,7 @@ class EstadoReserva(Enum):
     SALIDA = "salida"
     PENDIENTE = "pendiente"
     CANCELADA = "cancelada"
+    NO_LLEGO = "no_llego"
     RECHAZADA = "rechazada"
 
 
@@ -103,9 +104,31 @@ class ResultadoReserva:
 
 
 @dataclass(frozen=True)
+class PoliticaCancelacion:
+    """Condiciones que aceptó el huésped al reservar (congeladas en la reserva). También expresan la
+    política de no llegada (no-show), que no usa el plazo."""
+
+    horas_sin_cargo: int | None
+    penalidad_tipo: str | None  # «primera_noche», «porcentaje» o «monto»
+    penalidad_valor: int | None
+    total_clp: int
+    hora_llegada: time | None = None
+    exenta: bool = False  # reserva de agencia externa: rigen las condiciones de la agencia
+
+
+@dataclass(frozen=True)
+class PenalidadCancelacion:
+    monto_clp: int
+    concepto: str | None = None
+    sin_cobro: str | None = None  # por qué no se cobra; None si hay penalidad
+    sin_cargo_hasta: datetime | None = None
+
+
+@dataclass(frozen=True)
 class ResultadoCancelacion:
     reserva: Reserva
     cargo: Cargo | None
+    penalidad: PenalidadCancelacion | None = None
 
 
 @dataclass(frozen=True)

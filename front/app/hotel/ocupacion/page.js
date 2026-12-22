@@ -4,13 +4,16 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { api, clp, mensajeDeError, MarcoHotel, Campo, useSesion } from '../../../lib/api'
 import { fechaATexto, fechaCorta, plural } from '../../../lib/formato'
+import { enlaceNuevaReserva } from '../../../lib/ocupacion'
+import { gestionaRecepcion } from '../../../lib/roles'
 import { BotonExportar } from '../_componentes/boton-exportar'
 
 /**
  * Ocupación y disponibilidad (spec-hotel-operacion-v1 §5): rejilla habitación
  * × noche de GET /hotel/ocupacion. El estado de cada noche lo decide la API
  * (con las mismas reglas que la oferta); aquí solo se pinta y se enlaza la
- * reserva. Las canceladas se listan aparte porque ya no ocupan cupo.
+ * reserva; una noche disponible abre Nueva reserva con la habitación y la
+ * fecha puestas (recepción y administración). Las canceladas se listan aparte porque ya no ocupan cupo.
  */
 
 const LEYENDA = {
@@ -19,7 +22,7 @@ const LEYENDA = {
   finalizada: ['Finalizada', 'noche pasada de una estadía ya liquidada'],
   disponible: ['Disponible', 'se puede vender (la oferta la incluye)'],
   sin_tarifa: ['Sin precio', 'libre, pero sin precio para esa noche: la oferta no la ofrece'],
-  no_vendible: ['No vendible', 'mantenimiento o fuera de servicio'],
+  no_vendible: ['No vendible', 'retirada de operación o bloqueada'],
   sin_ocupar: ['Sin ocupar', 'noche pasada sin estadía'],
 }
 
@@ -39,12 +42,12 @@ function fechaLarga(iso) {
   return a && m && d ? `${d}/${m}/${a}` : iso
 }
 
-function Celda({ noche }) {
+function Celda({ noche, habitacion, puedeReservar }) {
   const [nombre, explicacion] = LEYENDA[noche.estado] || [noche.estado, '']
   const titulo = [
     `${noche.fecha}: ${nombre}`,
     noche.reserva_id && `reserva ${noche.reserva_id}`,
-    noche.motivo && `motivo ${noche.motivo.replaceAll('_', ' ')}`,
+    noche.motivo && `motivo ${noche.motivo === 'mantenimiento' ? 'retirada por fechas' : noche.motivo.replaceAll('_', ' ')}`,
     noche.tarifa_noche_clp && `${clp(noche.tarifa_noche_clp)}/noche`,
     explicacion,
   ]
@@ -57,6 +60,13 @@ function Celda({ noche }) {
         <Link href={`/hotel/reservas/${noche.reserva_id}`} aria-label={titulo}>
           {contenido}
         </Link>
+      ) : puedeReservar && noche.estado === 'disponible' ? (
+        <Link
+          className="noche-reservar"
+          href={enlaceNuevaReserva(habitacion.habitacion_id, noche.fecha, habitacion.capacidad)}
+          prefetch={false}
+          aria-label={`Reservar ${habitacion.habitacion_id}, ${titulo}`}
+        />
       ) : (
         <>
           <span aria-hidden="true">{contenido}</span>
@@ -69,6 +79,7 @@ function Celda({ noche }) {
 
 export default function Ocupacion() {
   const sesion = useSesion()
+  const puedeReservar = sesion.fase === 'ok' && gestionaRecepcion(sesion.usuario.rol)
   const [filtros, setFiltros] = useState({ desde: '', hasta: '' })
   const [datos, setDatos] = useState(null)
   const [error, setError] = useState('')
@@ -98,7 +109,7 @@ export default function Ocupacion() {
   }, [sesion.fase])
 
   const canceladas = datos
-    ? datos.habitaciones.flatMap((h) => h.reservas.filter((r) => r.estado === 'cancelada').map((r) => ({ ...r, habitacion_id: h.habitacion_id })))
+    ? datos.habitaciones.flatMap((h) => h.reservas.filter((r) => ['cancelada', 'no_llego'].includes(r.estado)).map((r) => ({ ...r, habitacion_id: h.habitacion_id })))
     : []
 
   return (
@@ -140,6 +151,7 @@ export default function Ocupacion() {
           <p className="nota-clave">
             Datos al <strong>{fechaLarga(datos.fecha_corte)}</strong> · {plural(datos.periodo.noches, 'noche')}. La noche de una
             fecha va de ese día al siguiente.
+            {puedeReservar && ' Haz clic en una noche disponible para reservarla.'}
           </p>
           <div className="rejilla-ocupacion" tabIndex={0} role="region" aria-label="Tabla (desliza para ver todas las columnas)">
             <table className="tabla ocupacion">
@@ -161,11 +173,11 @@ export default function Ocupacion() {
                       <span className="ocupacion-sub">
                         {h.tipo} · {h.capacidad} pers.
                         {!h.en_servicio && ' · fuera de servicio'}
-                        {h.mantenimiento && ' · mantenimiento'}
+                        {h.en_servicio && h.noches.some((n) => n.motivo === 'mantenimiento') && ' · retirada por fechas'}
                       </span>
                     </th>
                     {h.noches.map((n) => (
-                      <Celda key={n.fecha} noche={n} />
+                      <Celda key={n.fecha} noche={n} habitacion={h} puedeReservar={puedeReservar} />
                     ))}
                   </tr>
                 ))}
@@ -210,14 +222,14 @@ export default function Ocupacion() {
             </table>
           </div>
 
-          <h3 className="subtitulo">Canceladas que tocaban el periodo (no ocupan cupo)</h3>
+          <h3 className="subtitulo">Canceladas y «No llegó» que tocaban el periodo (no ocupan cupo)</h3>
           {canceladas.length === 0 ? (
             <p className="estado">Ninguna.</p>
           ) : (
             <ul className="lista-simple">
               {canceladas.map((r) => (
                 <li key={r.reserva_id}>
-                  <Link href={`/hotel/reservas/${r.reserva_id}`}>{r.reserva_id}</Link> · {r.habitacion_id} · {fechaATexto(r.inicio)} → {fechaATexto(r.fin)} · {r.huesped_nombre}
+                  <Link href={`/hotel/reservas/${r.reserva_id}`}>{r.reserva_id}</Link> · {r.habitacion_id} · {fechaATexto(r.inicio)} → {fechaATexto(r.fin)} · {r.huesped_nombre}{r.estado === 'no_llego' ? ' · no llegó' : ''}
                 </li>
               ))}
             </ul>

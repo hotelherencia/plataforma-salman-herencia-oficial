@@ -106,11 +106,12 @@ test('pantallas y mensajes dicen Llegada y Salida, no check-in ni check-out', ()
   assert.doesNotMatch(api, /Check-(in|out) confirmado/)
 })
 
-test('la barra lateral no muestra identificadores internos y agrupa los módulos en preparación', () => {
+test('la barra lateral no muestra identificadores internos y solo se ven los módulos que operan', () => {
   const barra = leer('app/barra.jsx')
   assert.doesNotMatch(barra, /usuario\.empresa_id/)
   assert.doesNotMatch(barra, /className="nav-cerrado"/)
-  assert.match(barra, /Próximamente:/)
+  for (const [archivo, src] of [['app/barra.jsx', barra], ['app/page.js', leer('app/page.js')]])
+    assert.doesNotMatch(src, /Próximamente|Cafetería|Inmobiliaria|Constructora/i, archivo)
 })
 
 test('el panel muestra la situación de hoy antes de los filtros del periodo', () => {
@@ -119,4 +120,11 @@ test('el panel muestra la situación de hoy antes de los filtros del periodo', (
   const filtros = panel.indexOf('className="panel-filtros"')
   assert.ok(hoy > 0 && filtros > hoy)
   assert.doesNotMatch(panel, /Fecha de corte del servidor/)
+})
+
+test('tipos de habitación: el contenido no se sale de su tarjeta ni tapa la de al lado', () => {
+  const css = leer('app/globals.css')
+  const regla = (selector) => css.split(`\n${selector} {`)[1]?.split('}')[0] ?? ''
+  assert.match(regla('.tipo-tarjeta'), /grid-template-columns: minmax\(0, 1fr\)/)
+  assert.match(regla('.fila-habitacion'), /flex-wrap: wrap/)
 })

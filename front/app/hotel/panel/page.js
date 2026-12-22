@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { Fragment, useEffect, useState } from 'react'
 import { api, mensajeDeError, MarcoHotel, Campo, CampoSelect, Definicion, useSesion, clp } from '../../../lib/api'
 import { Explicacion } from '../_componentes/explicacion'
-import { AUN_NO_DISPONIBLES, EXPLICACIONES } from '../../../lib/explicaciones'
+import { EXPLICACIONES } from '../../../lib/explicaciones'
 import { Insignia, useContadorSolicitudes } from '../_componentes/contador-solicitudes'
 import Atencion from '../_componentes/atencion'
 import ResumenDueno from '../_componentes/resumen-dueno'
@@ -51,7 +51,7 @@ const HABITACIONES = [
   ['habitaciones_sucias', 'Sucias'],
   ['habitaciones_en_limpieza', 'En limpieza'],
   ['limpiezas_pendientes', 'Limpiezas pendientes'],
-  ['en_mantenimiento', 'En mantenimiento'],
+  ['en_mantenimiento', 'Retiradas por fechas'],
   ['fuera_de_servicio', 'Fuera de servicio'],
 ]
 
@@ -81,6 +81,7 @@ const ETIQUETAS_ESTADO = {
   finalizada: { label: 'Finalizadas (Salida registrada)', color: '#4b5563', bg: '#f3f4f6' },
   en_estadia: { label: 'En estadía (alojados)', color: '#173326', bg: '#eef4ef' },
   cancelada: { label: 'Canceladas', color: '#b91c1c', bg: '#fef2f2' },
+  no_llego: { label: 'No llegaron', color: '#7c2d12', bg: '#fff7ed' },
 }
 
 const ETIQUETAS_CANAL = {
@@ -316,16 +317,13 @@ export default function Panel() {
                 clave="reservas_canceladas" indicador={p.reservas_canceladas}
                 detalle={plural(p.reservas_canceladas.noches, 'noche')}
               />
+              <Tarjeta
+                titulo="No llegaron"
+                clave="reservas_no_llegaron" indicador={p.reservas_no_llegaron}
+                detalle={plural(p.reservas_no_llegaron.noches, 'noche')}
+              />
               <Tarjeta titulo="Reservas registradas" clave="reservas_registradas" indicador={p.reservas_registradas} />
             </div>
-            <details className="aun-no-disponibles">
-              <summary>Indicadores que todavía no se calculan</summary>
-              <ul>
-                {AUN_NO_DISPONIBLES.map((i) => (
-                  <li key={i.nombre}><strong>{i.nombre}.</strong> {i.texto}</li>
-                ))}
-              </ul>
-            </details>
             {p.ingresos_por_canal && (
               <div className="grafico-estados-bloque" data-ingresos-por-canal>
                 <div className="serie-cabecera">

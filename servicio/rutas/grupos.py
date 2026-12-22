@@ -46,6 +46,8 @@ def crear_grupo(
                 titular_nombre=datos.titular.nombre,
                 titular_documento=datos.titular.documento,
                 titular_documento_tipo=datos.titular.documento_tipo,
+                titular_correo=datos.titular.correo,
+                titular_telefono=datos.titular.telefono,
                 habitaciones=[h.model_dump() for h in datos.habitaciones],
                 canal=datos.canal,
                 notas=datos.notas,

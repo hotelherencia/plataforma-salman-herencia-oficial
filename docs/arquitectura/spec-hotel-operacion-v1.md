@@ -79,6 +79,7 @@ D-AUD-01 si otro rol debe verla).
 | `id` | **no** (clave primaria; la referencian reservas, tarifas y tareas) | — |
 | `tipo` | sí | ninguno: la reserva no copia el tipo; el histórico muestra el tipo actual (limitación L-HAB-01) |
 | `capacidad` | sí | ninguno: la reserva **no guarda cantidad de personas**, así que no se puede validar contra reservas futuras (DECISIÓN PENDIENTE D-HAB-01) |
+| `camas`, `bano`, `equipamiento` | sí; opcionales (sin dato = «sin registrar») | ninguno: son datos descriptivos de la ficha (REQUISITO PROPUESTO, requisito 4.1, #530, 2026-12-04; migración 0078) |
 | tarifa | se **agrega** una tarifa nueva; las existentes no se modifican ni se borran | ninguno: la tarifa aceptada queda congelada |
 | servicio (retiro) | sí, con precondición (§2.4) | ninguno sobre el pasado; impide nuevas ventas |
 | `estado_operativo`/`estado_preparacion`/`mantenimiento` | solo por sus operaciones (entrada, salida, limpieza, mantenimiento, servicio) | — |
@@ -87,7 +88,11 @@ D-AUD-01 si otro rol debe verla).
 
 - **Actor:** administrador. **Precondición:** sesión vigente; el `id` no existe.
 - **Datos:** `id` (patrón `^[A-Za-z0-9][A-Za-z0-9_-]{0,49}$`), `tipo` (texto
-  1–50, sin espacios a los lados), `capacidad` (entero 1–30).
+  1–50, sin espacios a los lados), `capacidad` (entero 1–30) y, opcionales
+  (requisito 4.1, #530): `camas` (texto 1–120, p. ej. «1 de 2 plazas y 1 de 1
+  plaza»), `bano` (`privado` | `compartido`) y `equipamiento` (lista de 1–20
+  textos de hasta 40 caracteres; se quitan bordes, vacíos y repetidos sin
+  distinguir mayúsculas). Fuera de esos límites → **422**.
 - **Acción:** `PUT /hotel/habitaciones/{id}` con cabecera `If-None-Match: *`
   (semántica HTTP «crear solo si no existe») e `Idempotency-Key`.
 - **Resultado observable:** 200 `{habitacion_id, tipo, capacidad, creada:
@@ -105,9 +110,15 @@ D-AUD-01 si otro rol debe verla).
   si tiene reservas previas o está fuera de servicio).
 - **Acción:** `PUT /hotel/habitaciones/{id}` **sin** `If-None-Match`.
 - **Resultado:** 200 con `creada: false` y `cambios` `{campo: [antes,
-  después]}` (vacío si no cambió nada). Reservas, tarifas, estados y tareas no
-  se tocan. Auditoría `habitacion` · `editada tipo: a→b; capacidad: x→y` o
-  `sin cambios`.
+  después]}` (vacío si no cambió nada), más los valores vigentes de `camas`,
+  `bano` y `equipamiento`. Reservas, tarifas, estados y tareas no se tocan.
+  Auditoría `habitacion` · `editada tipo: a→b; capacidad: x→y` (también
+  `camas`, `bano` y `equipamiento`; una lista se escribe separada por comas y
+  un dato vacío como «—») o `sin cambios`.
+- **Ficha (requisito 4.1):** un campo de la ficha **ausente** del cuerpo no
+  cambia; `null`, texto vacío o lista vacía **lo borra**. Así un cliente que
+  solo envía `tipo` y `capacidad` no pierde la ficha. La clave de idempotencia
+  compara el cuerpo tal como se envió: ausente y `null` son cuerpos distintos.
 - **Compatibilidad:** sin `If-None-Match` el PUT sigue siendo alta-o-cambio
   como en el contrato 2026-10-28 (los clientes existentes no se rompen).
 
@@ -136,9 +147,17 @@ D-AUD-01 si otro rol debe verla).
 - **Respuesta:** 200 `{habitacion_id, en_servicio, estado_operativo, motivo,
   cambio: bool}`. Auditoría `habitacion-servicio` · `retirada: <motivo>` /
   `reincorporada` / `sin cambios`.
-- **Distinción operativa:** *mantenimiento* = arreglo temporal con tarea
-  (HECHO, spec-api-v1); *fuera de servicio* = retiro de la operación (baja
-  lógica), sin tarea. Ambos sacan la unidad del cupo.
+- **Retiro por fechas (2026-12-20):** el mismo `POST …/servicio` acepta
+  `desde` (por defecto hoy) y `hasta` (exclusivo: el día en que vuelve a la
+  venta). Con `hasta`, la habitación sale del cupo solo en `[desde, hasta)` y
+  vuelve sola; `estado_operativo` no cambia. Se rechaza con 409 solo si una
+  reserva `confirmada` o `en_estadia` toca esas noches. `hasta` ≤ inicio o ≤
+  hoy, o `desde` sin `hasta` → 422. Se guarda en el rango del mantenimiento
+  (#349) y el motivo en `motivo_fuera_de_servicio`. Reincorporar termina
+  ambos tipos de retiro. Auditoría `retirada: <motivo> (desde → hasta)`.
+- **Distinción operativa:** en pantalla solo existe «Retirar de operación»,
+  con o sin fecha de vuelta. `POST …/mantenimiento` sigue en la API por
+  compatibilidad. Ambos sacan la unidad del cupo.
 
 ### 2.5 Flujo HAB-TARIFA — cambiar la tarifa
 
@@ -180,6 +199,10 @@ D-AUD-01 si otro rol debe verla).
   `motivo_fuera_de_servicio` y `tarifa_vigente_hoy_clp` (null si hoy no hay
   tarifa; `tarifa_noche_clp` se conserva como «última configurada» por
   compatibilidad).
+- `GET /hotel/habitaciones` y `GET /hotel/habitaciones/{id}` incluyen
+  `camas`, `bano` y `equipamiento` (`null` = sin registrar; requisito 4.1,
+  #530). Desde 2026-12-20 la pantalla de la ficha no los muestra ni los
+  edita; siguen disponibles en la API (§2.3).
 - `GET /hotel/habitaciones/{id}` (nueva), cualquier rol: datos y estados;
   `tarifas` (todas, orden `fecha_desde` desc, `creado_en` desc, cada una con
   `vigente_hoy`); `reservas` de la unidad en cualquier estado (orden `inicio`
@@ -309,7 +332,7 @@ se agregan, combinables con AND:
 | Nombre | Fórmula | Unidad | Fuente |
 |---|---|---|---|
 | `llegadas_hoy` | reservas `confirmada` con `inicio = hoy` | reservas | `reservas` |
-| `llegadas_vencidas` | reservas `confirmada` con `inicio < hoy` (no hicieron check-in; V1 no tiene estado *no-show*) | reservas | `reservas` |
+| `llegadas_vencidas` | reservas `confirmada` con `inicio < hoy` (no hicieron check-in; se cierran con la Llegada, «No llegó» o cancelando) | reservas | `reservas` |
 | `salidas_hoy` | reservas `en_estadia` con `fin = hoy` | reservas | `reservas` |
 | `salidas_vencidas` | reservas `en_estadia` con `fin < hoy` | reservas | `reservas` |
 | `en_casa` | reservas `en_estadia` | reservas | `reservas` |
@@ -342,6 +365,7 @@ unidades del establecimiento, incluidas fuera de servicio y mantenimiento
 | `noches_reservadas` | noches del periodo de reservas `confirmada`, `en_estadia` o `finalizada` | noches | `reservas`, `liquidaciones` | incluye confirmadas pasadas sin check-in |
 | `ocupacion_reservada` | `noches_reservadas / unidades_noche` | proporción 0–1 | ídem | es ocupación **comprometida** (prospectiva), no realizada |
 | `reservas_canceladas` | reservas `cancelada` cuyo rango toca el periodo, y sus noches | reservas, noches | `reservas` | la fecha de cancelación no está en `reservas` (solo en `auditoria`); el periodo se mide por fecha de estadía |
+| `reservas_no_llegaron` | reservas `no_llego` cuyo rango toca el periodo, y sus noches (2026-12-21) | reservas, noches | `reservas` | no-show registrado por recepción; no cuenta como noche ocupada |
 | `reservas_registradas` | reservas creadas (`creado_en::date`) dentro del periodo, por estado actual | reservas | `reservas.creado_en` | — |
 
 Serie diaria: por noche, `unidades`, `ocupadas_estadias` (si `d ≤ hoy`),
@@ -363,7 +387,6 @@ sincronizado en la misma revisión. Fórmulas distintas, nombres distintos.
 | ADR, RevPAR | DECISIÓN PENDIENTE D-IND-02: requieren el reconocimiento de ingreso por noche; el precio noche a noche quedó resuelto (#305) pero la fórmula de ingreso reconocido sigue sin decidir. Presentarlo sería inventar la fórmula. |
 | Ingresos por canal | HECHO: «el modelo no registra canal de origen» (dominio). |
 | Pagos y caja del periodo | ya cubierto por `GET /hotel/caja` por día (caja/administrador). Un acumulado por periodo es DECISIÓN PENDIENTE D-IND-02 (rol y conciliación: los pagos manuales no están conciliados). |
-| No-show | V1 no tiene ese estado; se informa `llegadas_vencidas`. |
 | Objetivos/metas | HECHO (HU-HOT-03): «los objetivos numéricos se ratifican con la gerencia y no se inventan». |
 
 ## 5. Ocupación y disponibilidad — `GET /hotel/ocupacion`

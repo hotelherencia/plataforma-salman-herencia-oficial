@@ -120,3 +120,10 @@ test('page.js pide el token al enviar, avisa si el script falla y conserva la cl
   assert.match(page, /token: \(\) => tokenRecaptcha\('reserva'\)/)
   assert.match(page, /if \(resultado\.tipo === 'respuesta'\) alRechazar\(resultado\.estado, renovarClave\)/)
 })
+
+test('esEntornoLocal: solo 127.0.0.1, localhost y ::1 envían sin reCAPTCHA', async () => {
+  const { esEntornoLocal } = await import('../app/reservar/envio.js')
+  for (const h of ['127.0.0.1', 'localhost', '[::1]', '::1']) assert.equal(esEntornoLocal(h), true, h)
+  for (const h of ['plataforma.hotelherencia.cl', 'www.hotelherencia.cl', '127.0.0.1.nip.io', 'localhost.evil.cl', ''])
+    assert.equal(esEntornoLocal(h), false, h)
+})

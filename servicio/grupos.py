@@ -156,6 +156,8 @@ def crear_grupo(
     convenio_id: str | None = None,
     cliente_id: str | None = None,
     es_huesped_provisorio: bool = False,
+    titular_correo: str | None = None,
+    titular_telefono: str | None = None,
 ) -> dict:
     """Crea una cabecera de grupo y todas sus habitaciones en una sola transacción atómica.
 
@@ -187,6 +189,11 @@ def crear_grupo(
             titular_huesped_id = None if es_huesped_provisorio else _asegurar_huesped_titular(
                 conexion, empresa_id, nombre, titular_documento, titular_documento_tipo,
             )
+            if titular_huesped_id and (titular_correo or titular_telefono):
+                conexion.execute(
+                    "UPDATE huespedes SET correo = COALESCE(%s, correo), telefono = COALESCE(%s, telefono), "
+                    "actualizado_en = now() WHERE id = %s", (titular_correo, titular_telefono, titular_huesped_id),
+                )
             conexion.execute(
                 "INSERT INTO reservas_grupo "
                 "(id, empresa_id, huesped_titular_id, titular_nombre, titular_documento_tipo, "
@@ -326,7 +333,7 @@ def obtener_grupo(
         provisorio = bool(f[14]) if f[14] is not None else False
         estado = f[6]
         estados[estado] = estados.get(estado, 0) + 1
-        if estado != "cancelada":
+        if estado not in reservas_db.ESTADOS_SIN_ESTADIA:
             total_aceptado += int(f[8] or 0)
             total_personas += esperado
         total_cargos += neto

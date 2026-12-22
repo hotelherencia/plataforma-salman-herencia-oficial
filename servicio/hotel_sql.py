@@ -30,10 +30,14 @@ from hotel_inventario.servicio import (
     CheckInNoPermitido,
     CheckOutNoPermitido,
     ESTADO_NO_VENDIBLE,
+    NoLlegadaPrematura,
     ReasignacionNoPermitida,
     ReservaNoCancelable,
     SIN_CUPO,
     VIGENCIA_OFERTA,
+    admite_no_llego,
+    penalidad_de_cancelacion,
+    penalidad_de_no_llegada,
 )
 from hotel_inventario.dominio import (
     Cargo,
@@ -43,6 +47,8 @@ from hotel_inventario.dominio import (
     Huesped,
     Liquidacion,
     Pago,
+    PenalidadCancelacion,
+    PoliticaCancelacion,
     Reserva,
     TareaOperativa,
     TipoCargo,
@@ -55,6 +61,7 @@ _RESERVA_A_FILA = {
     EstadoReserva.HOSPEDADA: "en_estadia",
     EstadoReserva.SALIDA: "finalizada",
     EstadoReserva.CANCELADA: "cancelada",
+    EstadoReserva.NO_LLEGO: "no_llego",
 }
 _RESERVA_DE_FILA = {fila: estado for estado, fila in _RESERVA_A_FILA.items()}
 
@@ -494,17 +501,83 @@ def entrada(
     return {"reserva_id": reserva_id, "habitacion_id": reserva.unidad_id, "estado": "en_estadia", "personas": personas if personas is not None else personas_actual}
 
 
-def cancelar(conexion: psycopg.Connection, hotel, empresa_id: str, reserva_id: str, ahora) -> dict:
-    """Cancelación por `hotel.cancelar` (ADP-7): la política de 24 h / primera noche es del dominio.
-    Un cargo asentado antes de llegar (recargos, consumo) lo revierte `reversar_cargo` del dominio,
-    para que una reserva cancelada no conserve cargos huérfanos. La penalidad no se revierte."""
+def _politica_congelada(conexion: psycopg.Connection, reserva_id: str, bloque: str) -> tuple:
+    """(inicio, tarifa de la primera noche, política congelada o None) de la reserva, para `bloque`
+    «cancelacion» o «no_show». Solo traduce la fila: cuánto se cobra lo decide el dominio."""
+    from . import politicas, reservas as reservas_db  # evita el ciclo de importación
+
+    inicio, tarifa, total, canal, snapshot = conexion.execute(
+        "SELECT r.inicio, r.tarifa_noche_aceptada_clp, COALESCE(r.total_aceptado_clp, "
+        "(SELECT SUM(n.precio_clp) FROM reserva_noches n WHERE n.reserva_id = r.id), "
+        "r.tarifa_noche_aceptada_clp * (r.fin - r.inicio)), r.canal, r.politica_snapshot "
+        "FROM reservas r WHERE r.id = %s", (reserva_id,),
+    ).fetchone()
+    exenta = canal == reservas_db.CANAL_AGENCIA_EXTERNA
+    condiciones = (snapshot or {}).get(bloque)
+    if condiciones is None and not exenta:
+        return inicio, tarifa, None
+    condiciones = condiciones or {}
+    return inicio, tarifa, PoliticaCancelacion(
+        horas_sin_cargo=condiciones.get("horas_antelacion_gratis"),
+        penalidad_tipo=condiciones.get("penalidad_tipo"),
+        penalidad_valor=condiciones.get("penalidad_valor"),
+        total_clp=int(total),
+        hora_llegada=politicas.parse_hora((snapshot or {}).get("hora_llegada_desde")),
+        exenta=exenta,
+    )
+
+
+def costo_de_cancelar(conexion: psycopg.Connection, reserva_id: str, ahora) -> dict:
+    """Lo que costaría cancelar ahora, con la misma regla de `cancelar`: se informa antes de confirmar."""
+    inicio, tarifa, politica = _politica_congelada(conexion, reserva_id, "cancelacion")
+    return _costo(penalidad_de_cancelacion(inicio, ahora, tarifa, politica))
+
+
+def costo_de_no_llegar(conexion: psycopg.Connection, reserva_id: str, ahora) -> dict | None:
+    """Lo que se cobraría al registrar «No llegó»; None si todavía no corresponde."""
+    inicio, tarifa, politica = _politica_congelada(conexion, reserva_id, "no_show")
+    return _costo(penalidad_de_no_llegada(tarifa, politica)) if admite_no_llego(inicio, ahora) else None
+
+
+def _costo(penalidad: PenalidadCancelacion) -> dict:
+    hasta = penalidad.sin_cargo_hasta
+    return {
+        "penalidad_clp": penalidad.monto_clp,
+        "concepto": penalidad.concepto,
+        "sin_cobro": penalidad.sin_cobro,
+        "sin_cargo_hasta": hasta.isoformat(timespec="minutes") if hasta else None,
+    }
+
+
+def cancelar(conexion: psycopg.Connection, hotel, empresa_id: str, reserva_id: str, ahora, perdonar: bool = False) -> dict:
+    """Cancelación por `hotel.cancelar` (ADP-7): el dominio aplica la política congelada en la reserva
+    (2026-12-21) o, si no tiene, 24 h / primera noche. `perdonar` no asienta la penalidad."""
+    return _cerrar_sin_estadia(conexion, hotel, empresa_id, reserva_id, ahora, perdonar, hotel.cancelar, "cancelacion")
+
+
+def marcar_no_llego(conexion: psycopg.Connection, hotel, empresa_id: str, reserva_id: str, ahora,
+                    perdonar: bool = False) -> dict:
+    """No-show por `hotel.marcar_no_llego` (2026-12-21): cobra la política de no llegada congelada en la
+    reserva y suelta la habitación. Definitivo: si el huésped aparece, se crea otra reserva."""
+    return _cerrar_sin_estadia(conexion, hotel, empresa_id, reserva_id, ahora, perdonar, hotel.marcar_no_llego, "no_show")
+
+
+def _cerrar_sin_estadia(conexion: psycopg.Connection, hotel, empresa_id: str, reserva_id: str, ahora,
+                        perdonar: bool, operacion, bloque: str) -> dict:
+    """Lo común a cancelar y a no llegar. Un cargo asentado antes de llegar (recargos, consumo) lo
+    revierte `reversar_cargo` del dominio, para que la reserva cerrada no conserve cargos huérfanos.
+    La penalidad no se revierte."""
     from . import cobro  # evita el ciclo de importación
 
     estado = cobro._reserva_de_la_empresa(conexion, reserva_id, empresa_id, bloqueo=True)[2]  # 403 y cerrojo
     recargar(conexion, hotel, empresa_id)
+    politica = _politica_congelada(conexion, reserva_id, bloque)[2]
     previos = [c.id for c in hotel.cuenta(empresa_id, reserva_id)]
     try:
-        resultado = hotel.cancelar(empresa_id, reserva_id, ahora)
+        resultado = operacion(empresa_id, reserva_id, ahora, politica=politica, perdonar=perdonar)
+    except NoLlegadaPrematura as error:
+        raise cobro.TransicionInvalida(
+            "todavía puede llegar: «No llegó» se registra desde el día siguiente a la Llegada") from error
     except ReservaNoCancelable as error:
         raise cobro.TransicionInvalida(f"la reserva está {estado}") from error
     reversos = []
@@ -517,20 +590,22 @@ def cancelar(conexion: psycopg.Connection, hotel, empresa_id: str, reserva_id: s
     persistir(conexion, hotel, empresa_id)
     from . import productos as productos_db
 
-    # Devuelve el stock de cualquier cargo de producto reversado al cancelar la reserva.
+    # Devuelve el stock de cualquier cargo de producto reversado al cerrar la reserva.
     for item in reversos:
         fila_prod = conexion.execute(
             "SELECT producto_id, cantidad FROM cargos WHERE id = %s", (item["referencia"],)
         ).fetchone()
         if fila_prod and fila_prod[0]:
             productos_db.devolver_por_reverso(
-                conexion, fila_prod[0], fila_prod[1] or 1, "cancelacion", item["cargo_id"]
+                conexion, fila_prod[0], fila_prod[1] or 1, bloque, item["cargo_id"]
             )
     return {
         "reserva_id": reserva_id,
-        "estado": "cancelada",
+        "estado": _RESERVA_A_FILA[resultado.reserva.estado],
         "reversos": reversos,
         "penalidad_clp": resultado.cargo.monto_clp if resultado.cargo else 0,
+        "penalidad_perdonada_clp": resultado.penalidad.monto_clp if perdonar else 0,
+        "sin_cobro": resultado.penalidad.sin_cobro,
         "reembolso": "no configurado",
     }
 
@@ -721,10 +796,58 @@ def fijar_mantenimiento(conexion: psycopg.Connection, hotel, empresa_id: str, ha
         hotel.cerrar_mantenimiento(empresa_id, habitacion_id)
         conexion.execute(
             "UPDATE habitaciones SET mantenimiento = false, mantenimiento_desde = NULL, "
-            "mantenimiento_hasta = NULL WHERE id = %s",
+            "mantenimiento_hasta = NULL, motivo_fuera_de_servicio = CASE WHEN estado_operativo = "
+            "'fuera_de_servicio' THEN motivo_fuera_de_servicio END WHERE id = %s",
             (habitacion_id,),
         )
     persistir(conexion, hotel, empresa_id)
     return {"habitacion_id": habitacion_id, "mantenimiento": abierto,
             "desde": desde.isoformat() if abierto and desde else None,
             "hasta": hasta.isoformat() if abierto and hasta else None}
+
+
+def retirar_por_fechas(conexion: psycopg.Connection, hotel, empresa_id: str, habitacion_id: str,
+                       desde: date, hasta: date, motivo: str) -> dict:
+    """Retiro de operación solo en [desde, hasta) (spec-hotel-operacion-v1 §2.4): usa el rango del
+    mantenimiento (#349), así que la habitación vuelve sola a la venta en `hasta`. Exige que ninguna
+    reserva confirmada o en estadía toque esas noches."""
+    from . import reservas as reservas_db  # evita el ciclo de importación
+
+    fila = conexion.execute(
+        "SELECT estado_operativo FROM habitaciones WHERE id = %s FOR UPDATE", (habitacion_id,)
+    ).fetchone()
+    if fila is None:
+        raise reservas_db.HabitacionInexistente("acceso denegado")
+    cambio = fila[0] != "fuera_de_servicio"  # ya retirada sin fecha de vuelta: no cambia nada
+    if cambio:
+        vigentes = [f[0] for f in conexion.execute(
+            "SELECT id FROM reservas WHERE habitacion_id = %s AND estado = ANY(%s) AND inicio < %s AND fin > %s "
+            "ORDER BY inicio, id",
+            (habitacion_id, list(reservas_db.ESTADOS_QUE_OCUPAN_CUPO), hasta, desde),
+        ).fetchall()]
+        if vigentes:
+            raise reservas_db.ReservasVigentes(vigentes)
+        fijar_mantenimiento(conexion, hotel, empresa_id, habitacion_id, True, desde, hasta)
+        conexion.execute(
+            "UPDATE habitaciones SET motivo_fuera_de_servicio = %s WHERE id = %s", (motivo, habitacion_id)
+        )
+    estado, motivo_actual = conexion.execute(
+        "SELECT estado_operativo, motivo_fuera_de_servicio FROM habitaciones WHERE id = %s", (habitacion_id,)
+    ).fetchone()
+    return {"habitacion_id": habitacion_id, "en_servicio": not cambio and estado != "fuera_de_servicio",
+            "estado_operativo": estado, "motivo": motivo_actual, "cambio": cambio,
+            "desde": desde.isoformat() if cambio else None, "hasta": hasta.isoformat() if cambio else None}
+
+
+def reincorporar(conexion: psycopg.Connection, hotel, empresa_id: str, habitacion_id: str) -> dict:
+    """Devuelve la habitación a la operación: termina el retiro sin fecha y el retiro por fechas."""
+    from . import reservas as reservas_db  # evita el ciclo de importación
+
+    resultado = reservas_db.fijar_servicio(conexion, habitacion_id, True, None)
+    (con_fechas,) = conexion.execute(
+        "SELECT mantenimiento FROM habitaciones WHERE id = %s", (habitacion_id,)
+    ).fetchone()
+    if con_fechas:
+        fijar_mantenimiento(conexion, hotel, empresa_id, habitacion_id, False)
+        resultado = {**resultado, "motivo": None, "cambio": True}
+    return resultado

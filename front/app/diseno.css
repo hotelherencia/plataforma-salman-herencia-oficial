@@ -293,13 +293,6 @@ code,
   padding-top: var(--e-2);
 }
 
-.nav-proximos {
-  margin: var(--e-3) var(--e-5) 0;
-  font-size: var(--t-xs);
-  line-height: 1.45;
-  color: rgba(245, 239, 228, 0.6);
-}
-
 .barra-pie {
   padding: var(--e-3) var(--e-5) 0;
 }
@@ -1116,6 +1109,27 @@ input[type="radio"] {
   position: relative;
 }
 
+/* Noche disponible: toda la celda abre Nueva reserva. */
+.noche a.noche-reservar {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--c-exito);
+}
+
+.noche a.noche-reservar:hover,
+.noche a.noche-reservar:focus-visible {
+  background: var(--c-exito-fondo);
+  outline-offset: -2px;
+}
+
+.noche a.noche-reservar:hover::before,
+.noche a.noche-reservar:focus-visible::before {
+  content: '+';
+  font-size: 1rem;
+}
+
 /* ---------- Lista de reservas ---------- */
 
 .reservas-total {
@@ -1527,27 +1541,8 @@ input[type="radio"] {
   }
 }
 
-.aun-no-disponibles {
-  margin: 0 0 var(--e-5);
-  padding: var(--e-3) var(--e-4);
-  border: 1px dashed var(--c-linea-fuerte);
-  border-radius: var(--r-md);
-  font-size: var(--t-sm);
-  color: var(--c-tinta-2);
-}
 
-.aun-no-disponibles summary {
-  cursor: pointer;
-  font-weight: 600;
-  color: var(--c-tinta);
-}
 
-.aun-no-disponibles ul {
-  display: grid;
-  gap: var(--e-2);
-  margin: var(--e-3) 0 0;
-  padding-left: 1.1rem;
-}
 
 /* ---------- Correcciones de layout, clases globales y acceso (2026-11-19) ---------- */
 
@@ -1889,7 +1884,6 @@ textarea.entrada {
 }
 
 .reserva-fila[data-seleccionada="true"],
-.inventario-fila[data-seleccionada="true"],
 .tarjeta-aseo[data-seleccionada="true"] {
   background: var(--c-verde-suave);
   box-shadow: inset 3px 0 0 var(--c-verde);
@@ -1902,15 +1896,21 @@ textarea.entrada {
   min-width: 55rem;
 }
 
-/* Ajuste geométrico exacto de inventario de habitaciones (selector + 7 datos) */
+/* Ajuste geométrico exacto de inventario de habitaciones (6 datos + acción solo si hay limpieza pendiente) */
 .inventario-encabezado,
 .inventario-fila {
   display: grid;
-  grid-template-columns: 3rem minmax(6.5rem, 0.8fr) minmax(8.5rem, 1.1fr) 3.75rem 7.25rem 7.25rem minmax(8rem, 1fr) 8.5rem;
+  grid-template-columns: minmax(6.5rem, 0.8fr) minmax(8.5rem, 1.1fr) 3.75rem 9rem 7.25rem 8.5rem;
   align-items: center;
   gap: var(--e-2) var(--e-3);
   padding: var(--e-3) var(--e-4);
-  min-width: 56rem;
+  min-width: 48rem;
+}
+
+[data-con-accion="true"] > .inventario-encabezado,
+[data-con-accion="true"] > .inventario-fila {
+  grid-template-columns: minmax(6.5rem, 0.8fr) minmax(8.5rem, 1.1fr) 3.75rem 9rem 7.25rem 8.5rem 10.5rem;
+  min-width: 60rem;
 }
 
 .inventario-encabezado {
@@ -1921,8 +1921,36 @@ textarea.entrada {
 }
 
 .inventario-fila {
+  position: relative;
   border-top: 1px solid var(--c-linea);
   font-size: var(--t-sm);
+}
+
+/* Toda la fila abre la ficha: el enlace se extiende sobre ella. */
+.inventario-enlace::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.inventario-fila:hover {
+  background: var(--c-verde-suave);
+}
+
+.inventario-fila:has(.inventario-enlace:focus-visible) {
+  outline: 2px solid var(--c-verde);
+  outline-offset: -2px;
+}
+
+/* El botón queda por encima del enlace de la fila. */
+.inventario-accion {
+  position: relative;
+  z-index: 1;
+  justify-self: end;
+}
+
+.inventario-accion:empty {
+  display: none;
 }
 
 @media (max-width: 720px) {
@@ -1965,12 +1993,19 @@ textarea.entrada {
     display: none;
   }
 
-  .inventario-fila {
+  .inventario-fila,
+  [data-con-accion="true"] > .inventario-fila {
     min-width: 0;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: var(--e-2) var(--e-3);
     padding: var(--e-3);
   }
+
+  .inventario-fila > .reserva-tarifa { grid-row: 1; grid-column: 2; }
+  .inventario-fila > .inventario-capacidad { justify-self: end; }
+  .inventario-fila > .inventario-capacidad::before { content: "Cap. "; }
+  .inventario-fila > .reserva-estado { justify-self: start; }
+  .inventario-fila > .inventario-accion { grid-column: 1 / -1; justify-self: start; }
 }
 
 /* ---------- Diálogos modales accesibles y notificaciones flotantes (2026-11-23) ---------- */

@@ -40,7 +40,7 @@ class OperacionBaseTest(unittest.TestCase):
         with psycopg.connect(URL_TEST) as conexion:
             exigir_base_libre(conexion)
             conexion.execute(
-                "TRUNCATE auditoria, claves_idempotencia, liquidaciones, efectos_nucleo, pagos, cargos, "
+                "TRUNCATE politicas_hotel, auditoria, claves_idempotencia, liquidaciones, efectos_nucleo, pagos, cargos, "
                 "reservas, tarifas, tareas_operativas, sesiones, usuarios, habitaciones RESTART IDENTITY CASCADE"
             )
             seguridad.asegurar_admin_inicial(conexion, EMPRESA, ADMIN[0], ADMIN[1])
@@ -555,7 +555,7 @@ class CancelacionTest(OperacionBaseTest):
         self.assertIn("HAB-SINT-101", {i["habitacion_id"] for i in oferta.json()["oferta"]})
         self.reservar(inicio=str(_BASE + timedelta(days=1)), fin=str(_BASE + timedelta(days=2)), nombre="Reemplazo")
 
-    def test_fuera_de_plazo_carga_la_primera_noche(self):
+    def test_fuera_de_plazo_carga_el_total_de_la_reserva(self):
         # Llegada hoy: a cualquier hora del día faltan menos de 24 h para las 14:00 (no depende del reloj real).
         hoy = date.today()
         pasado = hoy + timedelta(days=2)
@@ -563,17 +563,17 @@ class CancelacionTest(OperacionBaseTest):
         respuesta = self.cliente.post(
             f"/hotel/reservas/{rid}/cancelacion", headers={"Idempotency-Key": self.clave()})
         self.assertEqual(respuesta.status_code, 200, respuesta.text)
-        self.assertEqual(respuesta.json()["penalidad_clp"], 50_000)
+        self.assertEqual(respuesta.json()["penalidad_clp"], 100_000)
         penalidad = self.select(
             "SELECT concepto, monto_clp, tipo FROM cargos WHERE reserva_id=%s AND tipo='cargo'", (rid,))
         self.assertEqual(len(penalidad), 1)  # solo la penalidad: la cuenta nació vacía (ADP-4/7)
         conceptos = {c[0] for c in penalidad}
-        self.assertIn("Cancelación fuera de plazo: primera noche", conceptos)
+        self.assertIn("Cancelación fuera de plazo: 100 % de la reserva", conceptos)
         # neto = penalidad
         (neto,) = self.select(
             "SELECT COALESCE(SUM(CASE WHEN tipo='reverso' THEN -monto_clp ELSE monto_clp END),0) "
             "FROM cargos WHERE reserva_id=%s", (rid,))[0]
-        self.assertEqual(neto, 50_000)
+        self.assertEqual(neto, 100_000)
 
     def test_solo_desde_confirmada_y_sin_reversos_ni_penalidad_doble(self):
         rid = self.reservar()

@@ -2,14 +2,15 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { api, alRechazar, camposFaltantes, mensajeDeError, MarcoHotel, SalidaJson, Campo, useClaveOperacion, useSesion } from '../../../lib/api'
+import { LimpiarMensajes } from '../_componentes/limpiar-mensajes'
 import { InventarioHabitaciones, InventarioVacio } from '../_componentes/inventario-habitaciones'
 import { esAdminHotel, gestionaRecepcion } from '../../../lib/roles'
 
 /**
  * Inventario y alta de habitaciones (spec-hotel-operacion-v1 §2). El alta
  * envía `If-None-Match: *`: si el id ya existe la API responde 409 y nada se
- * sobrescribe. Editar tipo/capacidad y retirar de operación se hacen en la
- * ficha de cada habitación (/hotel/habitaciones/[id]). Los precios se definen
+ * sobrescribe. Retirar o reincorporar se hace en la ficha de cada habitación
+ * (/hotel/habitaciones/[id]). Los precios se definen
  * solo en «Tipos, habitaciones y precios» (/hotel/tipos, entrega 1A.2).
  */
 export default function Habitaciones() {
@@ -20,7 +21,6 @@ export default function Habitaciones() {
   const [error, setError] = useState('')
   const [claveAlta, renovarClaveAlta] = useClaveOperacion()
   const [claveLimpieza, renovarClaveLimpieza] = useClaveOperacion()
-  const [claveMantenimiento, renovarClaveMantenimiento] = useClaveOperacion()
 
   const rol = sesion.fase === 'ok' ? sesion.usuario.rol : null
   const esAdmin = esAdminHotel(rol)
@@ -86,48 +86,13 @@ export default function Habitaciones() {
 
   const limpiar = (habitacionId) =>
     accionInventario(`/hotel/habitaciones/${habitacionId}/limpieza`, {}, claveLimpieza, renovarClaveLimpieza)
-  // #349: abrir mantenimiento pide el rango; solo en esas fechas sale del cupo.
-  const [pedirMant, setPedirMant] = useState(null)
-  const cambiarMantenimiento = (habitacionId, abrir) => {
-    if (abrir) {
-      setPedirMant({ habitacion_id: habitacionId, desde: new Date().toLocaleDateString('sv-SE'), hasta: '' })
-      return
-    }
-    accionInventario(`/hotel/habitaciones/${habitacionId}/mantenimiento`, { abierto: false }, claveMantenimiento, renovarClaveMantenimiento)
-  }
-  function confirmarMantenimiento(e) {
-    e.preventDefault()
-    const { habitacion_id, desde, hasta } = pedirMant
-    if (!desde) { setError('Indica desde cuándo rige el mantenimiento.'); return }
-    if (hasta && hasta <= desde) { setError('«Hasta» debe ser posterior a «Desde».'); return }
-    accionInventario(
-      `/hotel/habitaciones/${habitacion_id}/mantenimiento`,
-      { abierto: true, desde, ...(hasta ? { hasta } : {}) },
-      claveMantenimiento,
-      renovarClaveMantenimiento,
-    )
-    setPedirMant(null)
-  }
-
   return (
     <MarcoHotel titulo="Estado de habitaciones">
-      {pedirMant && (
-        <section className="tarjeta">
-          <form className="formulario" onSubmit={confirmarMantenimiento} aria-label="Abrir mantenimiento">
-            <h2>Mantenimiento de {pedirMant.habitacion_id}</h2>
-            <Campo etiqueta="Desde" type="date" value={pedirMant.desde} onChange={(e) => setPedirMant({ ...pedirMant, desde: e.target.value })} />
-            <Campo etiqueta="Hasta (sin incluir; vacío = solo hasta hoy)" type="date" value={pedirMant.hasta} onChange={(e) => setPedirMant({ ...pedirMant, hasta: e.target.value })} />
-            <p className="nota-clave">La habitación sale de la venta solo en esas fechas; fuera de ellas sigue disponible. La limpieza nunca la quita de la venta.</p>
-            <button type="submit" className="boton-primario">Abrir mantenimiento</button>
-            <button type="button" className="boton-fantasma" onClick={() => setPedirMant(null)}>Cancelar</button>
-          </form>
-        </section>
-      )}
       <section className="tarjeta">
         <h2>Inventario de habitaciones</h2>
         <p className="nota-clave">
-          Abre la <strong>ficha</strong> de una habitación para ver su precio, reservas e historial
-          {esAdmin ? ', editar sus datos o retirarla de operación' : ''}. Los precios se cambian en{' '}
+          Haz clic en una habitación para abrir su <strong>ficha</strong>: precio, reservas e historial
+          {esAdmin ? '; también permite retirarla de operación' : ''}. Los precios se cambian en{' '}
           <a href="/hotel/tipos">Tipos, habitaciones y precios</a>.
         </p>
         {habitaciones === null ? (
@@ -139,14 +104,13 @@ export default function Habitaciones() {
             habitaciones={habitaciones}
             rol={rol}
             alLimpiar={limpiar}
-            alCambiarMantenimiento={cambiarMantenimiento}
           />
         )}
         {gestionaRecepcion(rol) && (
           <p className="nota-clave nota-tecnica">
             Si una operación falla por la conexión, vuelve a intentarla: no se registra dos veces.
             <span className="nota-idempotencia" aria-hidden="true">
-              <code>{claveLimpieza}</code>{esAdmin && <code>{claveMantenimiento}</code>}
+              <code>{claveLimpieza}</code>
             </span>
           </p>
         )}
@@ -170,9 +134,9 @@ export default function Habitaciones() {
         </section>
       )}
 
-      <button onClick={() => { setSalida(null); setError(''); renovarClaveAlta(); renovarClaveLimpieza(); renovarClaveMantenimiento() }} className="boton-secundario">Nueva operación</button>
       {error && <p role="alert" className="alerta">{error}</p>}
       <SalidaJson datos={salida} />
+      <LimpiarMensajes visible={Boolean(salida || error)} alLimpiar={() => { setSalida(null); setError('') }} />
     </MarcoHotel>
   )
 }

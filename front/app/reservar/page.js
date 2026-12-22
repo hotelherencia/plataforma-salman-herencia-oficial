@@ -3,13 +3,13 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { api, clp, mensajeDeError, Campo, useClaveOperacion, alRechazar } from '../../lib/api'
+import { api, clp, mensajeDeError, Campo, CampoSelect, useClaveOperacion, alRechazar } from '../../lib/api'
 import { LOGO, NOMBRE_COMERCIAL } from '../../lib/marca'
 import {
-  agruparOferta, elegirTipo, enlaceWhatsapp, erroresContacto, guardarReferencia, isoLocal, leerParametros,
+  agruparOferta, documentoNormalizado, elegirTipo, enlaceWhatsapp, erroresContacto, guardarReferencia, isoLocal, leerParametros,
   leerReferencia, olvidarReferencia, politicaUnica, urlCanonica, validarRango,
 } from './continuidad'
-import { enviarSolicitud, mensajeSolicitud, obtenerToken } from './envio'
+import { enviarSolicitud, esEntornoLocal, mensajeSolicitud, obtenerToken } from './envio'
 
 /** Fecha local de hoy (AAAA-MM-DD): toISOString es UTC y adelanta un día tras
  *  las 21:00 en Chile, vetando llegadas válidas. */
@@ -25,6 +25,7 @@ const SITIO = 'https://www.hotelherencia.cl'
 let recaptchaBloqueado = false
 
 function prepararRecaptcha() {
+  if (esEntornoLocal(window.location.hostname)) return
   if (document.querySelector('script[data-recaptcha]')) return
   recaptchaBloqueado = false
   const script = document.createElement('script')
@@ -41,6 +42,8 @@ function prepararRecaptcha() {
 
 /** Token nuevo al momento de enviar; nunca se reutiliza (cada uno sirve una vez). */
 function tokenRecaptcha(accion) {
+  // En 127.0.0.1/localhost no hay token (ver esEntornoLocal): se envía sin cabecera.
+  if (esEntornoLocal(window.location.hostname)) return Promise.resolve('')
   prepararRecaptcha()
   return obtenerToken(window, CLAVE_SITIO_RECAPTCHA, accion, { bloqueado: () => recaptchaBloqueado })
 }
@@ -85,6 +88,7 @@ function Reservar() {
   const [avisoTipo, setAvisoTipo] = useState('')
   const [nombre, setNombre] = useState('')
   const [documento, setDocumento] = useState('')
+  const [tipoDocumento, setTipoDocumento] = useState('rut')
   const [contacto, setContacto] = useState('')
   const [telefono, setTelefono] = useState('')
   const [erroresCampo, setErroresCampo] = useState({})
@@ -203,6 +207,7 @@ function Reservar() {
     setEditando(false)
     setNombre('')
     setDocumento('')
+    setTipoDocumento('rut')
     setContacto('')
     setTelefono('')
     setErroresCampo({})
@@ -230,7 +235,7 @@ function Reservar() {
       requestAnimationFrame(() => enfocar(refErrorSolicitud))
       return
     }
-    const errores = erroresContacto(nombre, contacto, telefono, documento)
+    const errores = erroresContacto(nombre, contacto, telefono, documento, tipoDocumento)
     setErroresCampo(errores)
     if (errores.nombre || errores.documento || errores.contacto || errores.telefono) {
       setEditando(true)
@@ -249,10 +254,8 @@ function Reservar() {
     }
     setEnviando(true)
     try {
-      const docLimpio = documento.trim()
-      const contactoFinal = docLimpio
-        ? `${contacto.trim()} · Tel: ${telefono.trim()} · Doc: ${docLimpio}`
-        : `${contacto.trim()} · Tel: ${telefono.trim()}`
+      // El RUT o pasaporte es obligatorio: ya pasó erroresContacto, así que viaja normalizado.
+      const contactoFinal = `${contacto.trim()} · Tel: ${telefono.trim()} · Doc: ${documentoNormalizado(documento, tipoDocumento)}`
       const resultado = await enviarSolicitud({
         token: () => tokenRecaptcha('reserva'),
         pedir: (cabeceras) => api('/publico/solicitudes', {
@@ -411,7 +414,7 @@ function Reservar() {
                 )}
                 {!previo && !resolviendoRef && (
                   <p className="estado nota-contacto" data-aviso-sin-ref>
-                    Déjanos tu nombre completo, correo y teléfono para que recepción te confirme la reserva. El RUT o pasaporte es opcional ahora (se solicita al confirmar o en la Llegada).
+                    Déjanos tu nombre completo, correo, teléfono y RUT o pasaporte para que recepción te confirme la reserva.
                   </p>
                 )}
                 {mostrarCampos && (
@@ -471,11 +474,26 @@ function Reservar() {
                       {erroresCampo.telefono && <p id="error-telefono" className="error-campo">{erroresCampo.telefono}</p>}
                     </div>
                     <div>
+                      <CampoSelect
+                        etiqueta="Documento *"
+                        value={tipoDocumento}
+                        onChange={(e) => {
+                          setTipoDocumento(e.target.value)
+                          if (erroresCampo.documento) setErroresCampo({ ...erroresCampo, documento: undefined })
+                        }}
+                      >
+                        <option value="rut">RUT</option>
+                        <option value="pasaporte">Pasaporte</option>
+                      </CampoSelect>
+                    </div>
+                    <div>
                       <Campo
-                        etiqueta="RUT o pasaporte (opcional)"
+                        etiqueta={tipoDocumento === 'rut' ? 'RUT *' : 'Pasaporte *'}
+                        required
                         ref={refDocumento}
                         maxLength={30}
-                        placeholder="Opcional (se solicita al confirmar o en la Llegada)"
+                        autoComplete="off"
+                        placeholder={tipoDocumento === 'rut' ? '12.345.678-5' : 'Letras y números'}
                         value={documento}
                         aria-invalid={erroresCampo.documento ? 'true' : undefined}
                         aria-describedby={erroresCampo.documento ? 'error-documento' : undefined}
@@ -489,7 +507,7 @@ function Reservar() {
                   </div>
                 )}
                 <p className="aviso-tratamiento" data-aviso-version="2026-11-10-aviso-02">
-                  Hotel Herencia usará tu nombre, correo, teléfono, fechas y documento (si decides indicarlo) para responder esta consulta y registrar tu solicitud de alojamiento. Recepción la revisa: enviar no confirma la estadía. No pedimos datos de salud ni tarjeta; no los escribas en la solicitud. Google reCAPTCHA puntúa el envío. Lee quién trata tus datos, por cuánto tiempo y cómo pedir acceso o supresión en la <Link href="/privacidad">política de tratamiento</Link> (versión 2026-11-10-aviso-02).
+                  Hotel Herencia usará tu nombre, correo, teléfono, fechas y RUT o pasaporte para responder esta consulta y registrar tu solicitud de alojamiento. Recepción la revisa: enviar no confirma la estadía. No pedimos datos de salud ni tarjeta; no los escribas en la solicitud. Google reCAPTCHA puntúa el envío. Lee quién trata tus datos, por cuánto tiempo y cómo pedir acceso o supresión en la <Link href="/privacidad">política de tratamiento</Link> (versión 2026-11-10-aviso-02).
                 </p>
                 {errorSolicitud && (
                   <p role="alert" className="alerta" tabIndex={-1} ref={refErrorSolicitud}>{errorSolicitud}</p>

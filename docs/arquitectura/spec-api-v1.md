@@ -212,9 +212,21 @@ DECISIÓN (2026-10-30, fuente: dominio `hotel_inventario/servicio.py`,
 `en_estadia`, `finalizada` o `cancelada` → **409**. La hora de corte es el
 inicio de la reserva a las 14:00 en el reloj del servidor.
 
-- Si llegada menos ahora es al menos 24 horas: sin cargo. Si no: se asienta el
-  concepto del dominio «Cancelación fuera de plazo: primera noche» por la
-  tarifa de esa reserva.
+- **ENMIENDA 2026-12-21:** rige la política de cancelación **congelada en la
+  reserva** (`politica_snapshot`: horas sin cargo, penalidad y hora de llegada),
+  no la vigente. Dentro del plazo: sin cargo. Fuera de plazo se asienta
+  «Cancelación fuera de plazo: …» por el porcentaje de `total_aceptado_clp`, la
+  primera noche o el monto fijo, sin superar el total. Política sin definir o
+  canal `ota` (rigen las condiciones de la agencia): sin cargo. Reserva sin
+  política guardada: 24 horas y primera noche, como antes.
+- Cuerpo opcional `{perdonar_penalidad, motivo}`: no asienta la penalidad; el
+  motivo (3–150) es obligatorio (sin él → 422). Mismos roles que cancelar.
+  Auditoría `cancelacion-penalidad` · `cobrada <monto>` o `perdonada <monto>:
+  <motivo>`. La respuesta trae `penalidad_clp`, `penalidad_perdonada_clp` y
+  `sin_cobro` (`dentro_de_plazo`, `agencia_externa`, `sin_definir`, `sin_costo`).
+- `GET /hotel/reservas/{id}` trae `cancelacion` (`penalidad_clp`, `concepto`,
+  `sin_cobro`, `sin_cargo_hasta`): lo que costaría cancelar en ese momento, con
+  la misma regla; `null` si la reserva ya no está `confirmada`.
 - V1 ya inserta en crear la reserva el cargo del alojamiento completo:
   cancelar **no** suma la penalización encima de ese cargo. HECHO DOCUMENTADO:
   los cargos del dominio son inmutables; una corrección es otro asiento,
@@ -228,6 +240,18 @@ inicio de la reserva a las 14:00 en el reloj del servidor.
 - Si ya había pagos y el neto queda a favor del huésped, la cancelación igual
   se confirma. No hay reembolso ni llamada a pasarela: la devolución sigue
   siendo puerto sin adaptador (503). El rango cancelado deja de ocupar cupo.
+
+### No llegó (no-show, 2026-12-21)
+
+`POST /hotel/reservas/{id}/no-llego`, con los roles, la clave de idempotencia y
+el cuerpo opcional de la cancelación. Solo desde `confirmada` y **desde el día
+siguiente** a la fecha de Llegada (antes → 409). La reserva queda `no_llego`,
+suelta la habitación y no cuenta como noche ocupada. Es definitivo: si el
+huésped aparece, se crea otra reserva. Cobra la política de no-show congelada en
+la reserva («No llegó: …»), con las mismas reglas de tope, agencia externa,
+sin definir y reserva sin política (primera noche). Auditoría `no-llego` y
+`no-llego-penalidad`. `GET /hotel/reservas/{id}` trae `no_llego` con el costo, o
+`null` si aún no corresponde.
 
 ## Cargos de la estadía
 
@@ -258,7 +282,10 @@ el contrato:
 - `PUT /hotel/habitaciones/{id}`: `id` con patrón
   `^[A-Za-z0-9][A-Za-z0-9_-]{0,49}$` (si no, 422); con `If-None-Match: *` solo
   crea (existe → 409). Responde `creada` y `cambios {campo: [antes, después]}`
-  y deja auditoría. No toca reservas, tarifas ni estados.
+  y deja auditoría. No toca reservas, tarifas ni estados. Ficha opcional
+  (requisito 4.1, #530): `camas` (texto ≤120), `bano` (`privado` |
+  `compartido`) y `equipamiento` (lista de hasta 20 textos de ≤40); un campo
+  ausente no cambia y `null` lo borra.
 - **Precio de una noche: UNA sola fuente (entregas 1A y 1A.2,
   `servicio/precios.py`, migración 0022)**. Todo precio se define en el
   mantenedor «Tipos, habitaciones y precios» (`/hotel/tipos`). De mayor a
@@ -534,7 +561,7 @@ los compone el servidor.
 | `GET /usuarios/cambios-rol` | `?estado=pendiente\|aprobado\|rechazado`. Cambios de rol (quién pidió, quién validó, `sin_aprobador`). Administración de plataforma y aprobadores; el dueño lo lee. |
 | `POST /usuarios/cambios-rol/{id}/aprobacion` | `{comentario?}`. Aplica el cambio y activa la cuenta si era un alta. Solo `admin_hotel` o `administrador`; quien pidió o el afectado → 403; ya resuelto → 409. |
 | `POST /usuarios/cambios-rol/{id}/rechazo` | `{comentario?}`. Descarta el cambio (una cuenta nueva queda inactiva). Mismas reglas que la aprobación. |
-| `PUT /hotel/habitaciones/{id}` | Alta o cambio de habitación: tipo, capacidad (con `If-None-Match: *` solo alta). Devuelve `creada` y `cambios`; auditado. Solo administrador. |
+| `PUT /hotel/habitaciones/{id}` | Alta o cambio de habitación: tipo, capacidad y ficha opcional `camas`, `bano`, `equipamiento` (ausente no cambia; `null` borra) (con `If-None-Match: *` solo alta). Devuelve `creada` y `cambios`; auditado. Solo administrador. |
 | `GET /hotel/tipos` | Mantenedor único de precios: tipos con sus habitaciones, excepciones por fecha activas (del tipo y de sus habitaciones), el precio de hoy de cada habitación y su origen (`tipo`, `habitacion`, `excepcion_tipo`, `excepcion_habitacion`), resumen por tipo e `iva {porcentaje, regla}`. Cualquier rol; `puede_editar` para administración del hotel, `puede_editar_iva` para administración de plataforma. En titular, solo el inventario operativo (HAB-01..17 y altas por lote). |
 | `POST /hotel/tipos` | Alta de un tipo (`tipo_id` `^[a-z0-9][a-z0-9_]{0,49}$`, nombre, capacidad base, precio base opcional con IVA o `precio_en: "neto"`). Ya existe → 409. Auditado. Solo administración del hotel. |
 | `PUT /hotel/tipos/{id}` | Edición parcial del tipo (nombre, capacidad base, `precio_base_clp` —`null` lo quita; `precio_en` con_iva/neto—, orden, activo). El precio base lo heredan las habitaciones del tipo sin precio propio ni excepción en esa noche; las reservas aceptadas no cambian (precio congelado por noche). Devuelve `cambios`; auditado. Solo administración del hotel. |
@@ -546,7 +573,7 @@ los compone el servidor.
 | `PUT /plataforma/ajustes/iva` | Tasa de IVA `{iva_porcentaje}` (0–100, hasta 3 decimales). No cambia precios guardados (son con IVA), solo el desglose. Auditado. Solo administración de plataforma. |
 | `GET /hotel/oferta?inicio&fin&personas` | Solo lo disponible, con tarifa vigente **en cada noche** de `[inicio, fin)` (spec-hotel-operacion-v1 §2.8, 2026-11-03) y vencimiento de la oferta. `total_clp` es la suma noche a noche con la tarifa vigente de cada noche (DECISIÓN 2026-11-06, #305); `tarifa_noche_clp` es la tarifa de la primera noche. Incluye unidades ocupadas o sucias si el rango no solapa; excluye mantenimiento, bloqueada y fuera de servicio. |
 | `GET /hotel/habitaciones` | Inventario operativo de las unidades (REQUISITO PROPUESTO, 2026-11-03, orden del propietario tras la revisión E2E: la pantalla operaba a ciegas sin lectura del estado). Por unidad: `tipo`, `capacidad`, `estado_operativo`, `estado_preparacion`, `mantenimiento`, `tareas_pendientes`, `limpieza_pendiente` y última tarifa configurada como referencia. Solo lectura, cualquier rol de la sesión; las mutaciones conservan sus reglas de rol (limpieza: recepción o administrador; mantenimiento: solo administrador). |
-| `GET /hotel/habitaciones/{id}` | Ficha de la habitación: datos, estados, precio de hoy y su origen, excepciones por fecha que la alcanzan (con `aplicada_hoy`), tarifas heredadas archivadas por 0022 (solo lectura), reservas en cualquier estado, tareas y —solo administrador— auditoría. Cualquier rol; inexistente → 403. |
+| `GET /hotel/habitaciones/{id}` | Ficha de la habitación: datos (con `camas`, `bano`, `equipamiento`; `null` = sin registrar), estados, precio de hoy y su origen, excepciones por fecha que la alcanzan (con `aplicada_hoy`), tarifas heredadas archivadas por 0022 (solo lectura), reservas en cualquier estado, tareas y —solo administrador— auditoría. Cualquier rol; inexistente → 403. |
 | `POST /hotel/habitaciones/{id}/servicio` | Retira de operación (`fuera_de_servicio`, con motivo) o reincorpora. Solo administrador; reservas vigentes → 409. Baja lógica: nada se borra. |
 | `GET /hotel/reservas?fecha=&estado=&texto=&desde=&hasta=&habitacion_id=` | Búsqueda de reservas de la empresa, filtros opcionales combinados con AND. Ver «Búsqueda de reservas» y la ampliación 2026-11-03. |
 | `GET /hotel/reservas/{id}` | Detalle de una reserva con cargos, pagos, cuenta, liquidación y `personas` (#298). Cualquier rol; documento según rol; ajena o inexistente → 403. |
@@ -614,8 +641,9 @@ los compone el servidor.
 | `GET /hotel/productos/equivalencias` | (2026-11-19) Equivalencias recordadas por proveedor: ítem del proveedor → producto y unidades por envase. Solo administración del hotel. |
 | `PUT /hotel/productos/equivalencias/{id}` | (2026-11-19) Cambia producto, unidades por envase o nota de una equivalencia. Solo administración del hotel. |
 | `DELETE /hotel/productos/equivalencias/{id}` | (2026-11-19) Olvida una equivalencia. Solo administración del hotel. |
-| `POST /hotel/reservas/{id}/cancelacion` | Cancela desde `confirmada` con la regla de 24 h que decide `cancelar` del dominio (ver «Cancelación»); la cuenta nace vacía (ENMIENDA ADP-4/7, 2026-11-19), así que solo se revierten los cargos sueltos que hubiera (recargos, consumos) y no hay reverso de alojamiento. Roles recepción o administrador. |
-| `POST /hotel/reservas/{id}/entrada` | Check-in si la habitación está lista (mantenimiento abierto, `bloqueada`/`fuera_de_servicio`, sucia u otra estadía solapada en la unidad bloquean → 409; `ocupada` no bloquea el turnover) y **ya llegó la hora de entrada** (14:00 del día de inicio según el reloj del servidor; antes → 409 «aún no es hora de llegada»; ENMIENDA ADP-5, 2026-11-19: lo decide `check_in` del dominio). Al pasar asienta la cuenta del alojamiento, una noche por cargo, con el precio de cada noche (#305). Exige el documento del huésped (D-ENT-01, DECISIÓN 2026-11-06): si la reserva no lo trae, el cuerpo `{"documento"}` lo registra; sin documento en ninguno → 409. Roles recepción o administrador (D-ROL-ENT, #304). Al pasar, la reserva queda `en_estadia` y la habitación `ocupada`. |
+| `POST /hotel/reservas/{id}/cancelacion` | Cancela desde `confirmada` con la política congelada en la reserva, que aplica `cancelar` del dominio (ver «Cancelación»); la cuenta nace vacía (ENMIENDA ADP-4/7, 2026-11-19), así que solo se revierten los cargos sueltos que hubiera (recargos, consumos) y no hay reverso de alojamiento. Roles recepción o administrador. |
+| `POST /hotel/reservas/{id}/no-llego` | (2026-12-21) No-show: desde `confirmada` y desde el día siguiente a la Llegada (antes → 409); la reserva queda `no_llego`, suelta la habitación y cobra la política de no-show congelada en la reserva (ver «No llegó»). Definitivo. Mismo cuerpo y roles que la cancelación; `Idempotency-Key`. |
+| `POST /hotel/reservas/{id}/entrada` | Check-in si la habitación está lista (mantenimiento abierto, `bloqueada`/`fuera_de_servicio`, sucia u otra estadía solapada en la unidad bloquean → 409; `ocupada` no bloquea el turnover) y **ya llegó la hora de entrada** (14:00 del día de inicio según el reloj del servidor; antes → 409 «aún no es hora de llegada»; ENMIENDA ADP-5, 2026-11-19: lo decide `check_in` del dominio). Al pasar asienta la cuenta del alojamiento, una noche por cargo, con el precio de cada noche (#305). Exige el documento del huésped (D-ENT-01, DECISIÓN 2026-11-06): si la reserva no lo trae, el cuerpo `{"documento"}` lo registra; sin documento en ninguno → 409. `personas` (opcional, entero 1–30): cuántas ingresan; sobre la capacidad de la habitación → 409 (enmienda 2026-12-21; antes solo 1 o 2). Roles recepción o administrador (D-ROL-ENT, #304). Al pasar, la reserva queda `en_estadia` y la habitación `ocupada`. |
 | `POST /hotel/reservas/{id}/salida` | Liquida la cuenta (saldo neto cargo-menos-reverso en cero) y devuelve la liquidación. Roles recepción o administrador (D-ROL-ENT, DECISIÓN 2026-11-06, #304). La habitación queda `disponible` y `sucia`, con tarea de limpieza pendiente, aunque otra estadía contigua siga en curso (ENMIENDA ADP-6, 2026-11-19: lo decide `check_out` del dominio; reemplaza la excepción de V1-ISSUE-15). |
 | `POST /hotel/habitaciones/{id}/limpieza` | Completa la limpieza pendiente y, si estaba sucia, deja la unidad `limpia`. Sin limpieza pendiente → 409 (ENMIENDA ADP-8, 2026-11-19: no hay tarea que completar). Roles recepción o administrador. |
 | `POST /hotel/habitaciones/{id}/mantenimiento` | Abre o cierra el mantenimiento de la unidad (con su tarea). Solo administrador. Con mantenimiento abierto la oferta no la incluye y la entrada responde 409. |
@@ -698,7 +726,7 @@ los compone el servidor.
 | `POST /hotel/contabilidad/conciliacion-bancaria/emparejar` | (Contable 2.6 / `#396` / `FIN-004`) Conciliación manual muchos-a-muchos append-only con justificación obligatoria (10+ caracteres), sin superar importes disponibles. Roles caja o administración del hotel; `Idempotency-Key`. |
 | `GET /hotel/contabilidad/tributario?anio&mes` | (Contable 2.7 / `#397` / `TAX-002`) Resumen tributario mensual (borrador F29): boletas, facturas y notas de crédito con neto, IVA vigente y total, crédito fiscal de compras y ventas con tarjeta en tránsito. Sin envío al SII. Roles caja o administración del hotel. |
 | `GET /hotel/contabilidad/tributario/exportar.csv?anio&mes` | (Contable 2.7 / `#397`) Exportación CSV UTF-8 del borrador tributario F29 del mes calendario. Roles caja o administración del hotel. |
-| `POST /hotel/grupos` | (PR B / `RES-007`) Crea un grupo bajo un titular con 1 o más habitaciones (`reservas_grupo` + reservas individuales 1:1) en una transacción atómica (sin cupo/tarifa/capacidad en cualquier habitación → 409 con rollback total). Soporta `titular_aloja` por habitación. Recepción o administración del hotel; `Idempotency-Key`. |
+| `POST /hotel/grupos` | (PR B / `RES-007`) Crea un grupo bajo un titular con 1 o más habitaciones (`reservas_grupo` + reservas individuales 1:1) en una transacción atómica (sin cupo/tarifa/capacidad en cualquier habitación → 409 con rollback total). Soporta `titular_aloja` por habitación. `titular.correo` y `titular.telefono` (opcionales en la API; la pantalla exige uno, 2026-12-21) se guardan en el huésped titular y valen como contacto de todas las habitaciones del grupo. Recepción o administración del hotel; `Idempotency-Key`. |
 | `GET /hotel/grupos/{grupo_id}` | (PR B / `RES-007`) Cabecera del grupo, lista de habitaciones con estado de huéspedes y cuentas individuales, más resumen consolidado sin duplicación. Documento solo para `ROLES_DOCUMENTO`. Ajeno o inexistente → 403. |
 | `POST /hotel/grupos/{grupo_id}/reservas` | (PR B / `RES-007`) Agrega una nueva habitación al grupo (o vincula una reserva existente de la empresa) en transacción atómica. Recepción o administración del hotel; `Idempotency-Key`. |
 | `POST /hotel/grupos/{grupo_id}/entrada` | (PR B / `RES-007`) Llegada en lote atómica de las habitaciones confirmadas del grupo, exigiendo huéspedes completos en cada habitación; si falla cualquier habitación → 409 con rollback total. Recepción o administración del hotel; `Idempotency-Key`. |

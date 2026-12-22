@@ -38,7 +38,7 @@ from .. import reservas as reservas_db
 from .. import seguridad
 from . import comun
 from .modelos import (
-    CargoIn, DevolucionSaldoIn, DocumentoHuespedIn, GestionLeadIn, HabitacionIn, HuespedEdicionIn, LeadEdicionIn,
+    CancelacionIn, CargoIn, DevolucionSaldoIn, DocumentoHuespedIn, GestionLeadIn, HabitacionIn, HuespedEdicionIn, LeadEdicionIn,
     LeadPublicoIn, LeadVinculoIn, MantenimientoIn, SolicitudEdicionIn,
     ObservacionIn, OcupacionIn, PagoIn, PATRON_ID_HABITACION, ReasignacionIn, ReservaHuespedEdicionIn, ReservaHuespedIn, VerificacionAseoIn, RechazoSolicitudIn, ReservaIn, ReversoCargoIn, ServicioIn,
     SolicitudPublicaIn,
@@ -88,22 +88,31 @@ def definir_habitacion(
         )
     clave = comun.clave_idempotencia_o_400(idempotency_key)
     solo_crear = (if_none_match or "").strip() == "*"
-    cuerpo = {"habitacion_id": habitacion_id, "solo_crear": solo_crear, **json.loads(habitacion.model_dump_json())}
+    # exclude_unset: un campo de la ficha ausente (no cambia) y uno en null (se borra) son operaciones
+    # distintas; además, el cuerpo de quien solo envía tipo y capacidad queda igual que antes.
+    cuerpo = {
+        "habitacion_id": habitacion_id, "solo_crear": solo_crear,
+        **json.loads(habitacion.model_dump_json(exclude_unset=True)),
+    }
 
     def operacion() -> tuple[int, dict]:
         try:
             guardada = reservas_db.guardar_habitacion(
-                conexion, habitacion_id, habitacion.tipo, habitacion.capacidad, solo_crear
+                conexion, habitacion_id, habitacion.tipo, habitacion.capacidad, solo_crear,
+                ficha=habitacion.ficha_enviada(),
             )
         except reservas_db.HabitacionYaExiste as error:
             return 409, {"detail": str(error)}
         # El dominio ve la unidad nueva o editada sin esperar a la próxima operación (ADP-3).
         hotel_sql.recargar(conexion, request.app.state.aplicacion.hotel, sesion.empresa_id)
         if guardada["creada"]:
-            resultado = f"creada tipo={habitacion.tipo} capacidad={habitacion.capacidad}"
+            resultado = "creada " + " ".join(
+                f"{campo}={_valor_auditable(despues)}" for campo, (_, despues) in guardada["cambios"].items()
+            )
         elif guardada["cambios"]:
             resultado = "editada " + "; ".join(
-                f"{campo}: {antes}→{despues}" for campo, (antes, despues) in guardada["cambios"].items()
+                f"{campo}: {_valor_auditable(antes)}→{_valor_auditable(despues)}"
+                for campo, (antes, despues) in guardada["cambios"].items()
             )
         else:
             resultado = "sin cambios"
@@ -116,6 +125,15 @@ def definir_habitacion(
         }
 
     return _ejecutar_exclusivo(conexion, sesion.empresa_id, clave, cuerpo, operacion)
+
+
+def _valor_auditable(valor) -> str:
+    """Texto de un valor de la ficha para la auditoría: listas separadas por coma; sin dato, «—»."""
+    if valor is None:
+        return "—"
+    if isinstance(valor, list):
+        return ", ".join(valor)
+    return str(valor)
 
 def _extras_consulta(hora_llegada, hora_salida, cama_adicional, ninos, mascotas) -> dict | None:
     extras = {}
@@ -189,23 +207,34 @@ def ficha_habitacion(
 
 @router.post("/hotel/habitaciones/{habitacion_id}/servicio")
 def fijar_servicio_habitacion(
+    request: Request,
     habitacion_id: str,
     cuerpo_servicio: ServicioIn,
     idempotency_key: str | None = Header(default=None),
     sesion: seguridad.SesionActiva = Depends(comun.requerir_sesion),
     conexion=Depends(comun.conexion),
 ) -> JSONResponse:
-    """Baja lógica y reincorporación (spec-hotel-operacion-v1 §2.4)."""
+    """Retiro de operación, sin fecha o por fechas, y reincorporación (spec-hotel-operacion-v1 §2.4)."""
     comun.exigir_admin_hotel(sesion)
     clave = comun.clave_idempotencia_o_400(idempotency_key)
     motivo = (cuerpo_servicio.motivo or "").strip() or None
     if not cuerpo_servicio.en_servicio and (motivo is None or len(motivo) < 3):
         raise HTTPException(status_code=422, detail="retirar de operación exige un motivo (3 a 200 caracteres)")
     cuerpo = {"habitacion_id": habitacion_id, **json.loads(cuerpo_servicio.model_dump_json())}
+    desde, hasta = cuerpo_servicio.desde or date.today(), cuerpo_servicio.hasta
+    if hasta is None:  # el cuerpo de un retiro sin fechas queda igual que antes para la idempotencia
+        del cuerpo["desde"], cuerpo["hasta"]
 
     def operacion() -> tuple[int, dict]:
+        hotel = request.app.state.aplicacion.hotel
         try:
-            resultado = reservas_db.fijar_servicio(conexion, habitacion_id, cuerpo_servicio.en_servicio, motivo)
+            if cuerpo_servicio.en_servicio:
+                resultado = hotel_sql.reincorporar(conexion, hotel, sesion.empresa_id, habitacion_id)
+            elif hasta is not None:
+                resultado = hotel_sql.retirar_por_fechas(
+                    conexion, hotel, sesion.empresa_id, habitacion_id, desde, hasta, motivo)
+            else:
+                resultado = reservas_db.fijar_servicio(conexion, habitacion_id, False, motivo)
         except reservas_db.HabitacionInexistente as error:
             raise seguridad.ErrorPermiso(str(error)) from error
         except reservas_db.ReservasVigentes as error:
@@ -215,7 +244,7 @@ def fijar_servicio_habitacion(
         elif cuerpo_servicio.en_servicio:
             texto = "reincorporada"
         else:
-            texto = f"retirada: {motivo}"
+            texto = f"retirada: {motivo}" + (f" ({desde.isoformat()} → {hasta.isoformat()})" if hasta else "")
         seguridad.auditar(conexion, sesion.nombre, "habitacion-servicio", habitacion_id, texto)
         return 200, resultado
 
@@ -738,20 +767,50 @@ def fijar_mantenimiento_habitacion(
 def cancelar_reserva(
     request: Request,
     reserva_id: str,
+    datos: CancelacionIn | None = None,
     idempotency_key: str | None = Header(default=None),
     sesion: seguridad.SesionActiva = Depends(comun.requerir_sesion),
     conexion=Depends(comun.conexion),
 ) -> JSONResponse:
     comun.exigir_rol(sesion, cobro.ROLES_CANCELACION)
+    return _cerrar_sin_estadia(request, reserva_id, datos, idempotency_key, sesion, conexion,
+                               hotel_sql.cancelar, "cancelacion")
+
+@router.post("/hotel/reservas/{reserva_id}/no-llego")
+def registrar_no_llego(
+    request: Request,
+    reserva_id: str,
+    datos: CancelacionIn | None = None,
+    idempotency_key: str | None = Header(default=None),
+    sesion: seguridad.SesionActiva = Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> JSONResponse:
+    """No-show (2026-12-21): desde el día siguiente a la Llegada; cobra la política de no llegada."""
+    comun.exigir_rol(sesion, cobro.ROLES_CANCELACION)
+    return _cerrar_sin_estadia(request, reserva_id, datos, idempotency_key, sesion, conexion,
+                               hotel_sql.marcar_no_llego, "no-llego")
+
+def _cerrar_sin_estadia(request, reserva_id, datos, idempotency_key, sesion, conexion, cerrar, accion) -> JSONResponse:
+    """Cancelar y «No llegó»: mismo cuerpo, idempotencia y auditoría. El rol lo valida cada ruta."""
     clave = comun.clave_idempotencia_o_400(idempotency_key)
-    cuerpo = {"reserva_id": reserva_id, "operacion": "cancelacion"}
+    cuerpo = {"reserva_id": reserva_id, "operacion": accion}
+    perdonar = datos is not None and datos.perdonar_penalidad
+    if perdonar:
+        cuerpo |= {"perdonar_penalidad": True, "motivo": datos.motivo}
 
     def operacion() -> tuple[int, dict]:
         try:
-            resultado = hotel_sql.cancelar(conexion, request.app.state.aplicacion.hotel, sesion.empresa_id, reserva_id, hotel_sql.ahora())
+            resultado = cerrar(conexion, request.app.state.aplicacion.hotel, sesion.empresa_id,
+                               reserva_id, hotel_sql.ahora(), perdonar=perdonar)
         except cobro.TransicionInvalida as error:
             return 409, {"detail": str(error)}
-        seguridad.auditar(conexion, sesion.nombre, "cancelacion", reserva_id, "cancelada")
+        seguridad.auditar(conexion, sesion.nombre, accion, reserva_id, resultado["estado"])
+        if resultado["penalidad_perdonada_clp"]:
+            seguridad.auditar(conexion, sesion.nombre, f"{accion}-penalidad", reserva_id,
+                              f"perdonada {resultado['penalidad_perdonada_clp']}: {datos.motivo}")
+        elif resultado["penalidad_clp"]:
+            seguridad.auditar(conexion, sesion.nombre, f"{accion}-penalidad", reserva_id,
+                              f"cobrada {resultado['penalidad_clp']}")
         return 200, resultado
 
     return _ejecutar_exclusivo(conexion, sesion.empresa_id, clave, cuerpo, operacion)
@@ -1017,7 +1076,11 @@ def crear_solicitud_publica(
             status_code=429, detail="demasiadas solicitudes; espera un minuto e intenta de nuevo"
         )
     empresa_id = request.app.state.aplicacion.nucleo.empresa.id
-    if not _es_reintento(conexion, canal_publico.clave_registrada, empresa_id, clave, "reserva"):
+    reintento = _es_reintento(conexion, canal_publico.clave_registrada, empresa_id, clave, "reserva")
+    # RUT o pasaporte obligatorio (422 si falta o es inválido). En un reintento solo se normaliza,
+    # para devolver igual la solicitud ya creada.
+    contacto = canal_publico.exigir_documento(solicitud.huesped_contacto, obligatorio=not reintento)
+    if not reintento:
         _exigir_captcha(request, "reserva", ip)
         if not freno.permite(f"ip:{ip}", f"contacto:{solicitud.huesped_contacto.strip().lower()}", ambito="solicitudes"):
             raise HTTPException(
@@ -1031,7 +1094,7 @@ def crear_solicitud_publica(
     resultado = canal_publico.crear_solicitud(
         conexion, request.app.state.aplicacion.nucleo.empresa.id, tipo, solicitud.inicio,
         solicitud.fin, solicitud.personas, solicitud.huesped_nombre,
-        solicitud.huesped_contacto, clave,
+        contacto, clave,
     )
     if solicitud.referencia:
         leads_mod.consumir_referencia(conexion, empresa_id, solicitud.referencia)

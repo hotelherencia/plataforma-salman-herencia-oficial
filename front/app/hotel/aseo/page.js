@@ -205,7 +205,7 @@ export default function Aseo() {
                       {PREPARACION[h.estado_preparacion] || h.estado_preparacion}
                     </span>
                     {h.en_limpieza && <span className="reserva-estado">En limpieza{h.en_limpieza_por ? ` · ${h.en_limpieza_por}` : ''}</span>}
-                    {h.mantenimiento_hoy && <span className="reserva-estado estado-cancelada">Mantenimiento</span>}
+                    {h.mantenimiento_hoy && <span className="reserva-estado estado-cancelada">Retirada</span>}
                   </div>
                   {h.observaciones.length > 0 && (
                     <ul className="lista-simple">

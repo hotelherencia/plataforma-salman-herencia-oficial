@@ -192,6 +192,11 @@ function DialogoModal({ solicitud, alResolver }) {
             >
               {solicitud.textoCancelar || 'Cancelar'}
             </button>
+            {solicitud.textoAlternativa && (
+              <button type="button" className="boton-secundario" onClick={() => alResolver('alternativa')}>
+                {solicitud.textoAlternativa}
+              </button>
+            )}
             <button
               type="submit"
               className={esPeligro ? 'boton-primario boton-peligro-solido' : 'boton-primario'}
@@ -280,6 +285,7 @@ export function ProveedorMensajes({ children }) {
     notificar({ tipo: 'aviso', texto, duracionMs })
   }, [notificar])
 
+  // Resuelve true/false; con `textoAlternativa` hay un tercer botón que resuelve 'alternativa'.
   const confirmar = useCallback((opciones) => {
     const cfg = typeof opciones === 'string' ? { mensaje: opciones } : (opciones || {})
     return new Promise((resolve) => {
@@ -291,6 +297,7 @@ export function ProveedorMensajes({ children }) {
         mensaje: cfg.mensaje || '¿Confirmas esta acción?',
         textoConfirmar: cfg.textoConfirmar || 'Confirmar',
         textoCancelar: cfg.textoCancelar || 'Cancelar',
+        textoAlternativa: cfg.textoAlternativa || '',
         variante: cfg.variante || 'primario',
       })
     })

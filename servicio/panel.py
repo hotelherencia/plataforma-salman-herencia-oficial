@@ -230,7 +230,6 @@ NO_DISPONIBLES = [
         "indicador": "pagos del periodo",
         "motivo": "DECISIÓN PENDIENTE D-IND-02; los pagos del día están en Caja (caja y administrador), sin conciliar.",
     },
-    {"indicador": "no-show", "motivo": "V1 no tiene ese estado; ver llegadas_vencidas."},
 ]
 
 
@@ -276,7 +275,7 @@ def indicadores(
         "llegadas_vencidas": {
             **_conteo_reservas(reservas_donde("estado = 'confirmada' AND inicio < %s", hoy),
                                "reservas confirmada con inicio < hoy"),
-            "limitaciones": "no hicieron check-in; V1 no tiene estado no-show",
+            "limitaciones": "no hicieron check-in; se cierran registrando la Llegada, «No llegó» o cancelando",
         },
         "salidas_hoy": _conteo_reservas(reservas_donde("estado = 'en_estadia' AND fin = %s", hoy),
                                         "reservas en_estadia con fin = hoy"),
@@ -354,10 +353,16 @@ def indicadores(
             }
         )
 
-    canceladas = [r for r in reservas if r["estado"] == "cancelada"]
-    noches_canceladas = sum(
-        len([n for n in noches if r["inicio"] <= n < r["fin"]]) for r in canceladas
-    )
+    def cerradas_como(estado: str, limitaciones: str) -> dict:
+        """Reservas de ese estado cuyo rango toca el periodo, y sus noches dentro de él."""
+        propias = [r for r in reservas if r["estado"] == estado]
+        return {
+            **_conteo_reservas([(r["reserva_id"], r["huesped_nombre"]) for r in propias],
+                               f"reservas {estado} cuyo rango toca el periodo"),
+            "limitaciones": limitaciones,
+            "noches": sum(len([n for n in noches if r["inicio"] <= n < r["fin"]]) for r in propias),
+        }
+
     registradas: dict[str, int] = {}
     for f in conexion.execute(
         "SELECT estado, creado_en FROM reservas WHERE empresa_id = %s AND habitacion_id = ANY(%s)",
@@ -390,12 +395,10 @@ def indicadores(
             reservadas_total / unidades_total if unidades_total else None, "proporción 0–1",
             "noches_reservadas / unidades_noche", fuente_noches,
             "ocupación comprometida (prospectiva), no realizada"),
-        "reservas_canceladas": {
-            **_indicador(len(canceladas), "reservas", "reservas cancelada cuyo rango toca el periodo", "reservas",
-                         "se mide por fecha de estadía; la fecha de cancelación no está en reservas"),
-            "noches": noches_canceladas,
-            "reservas": [r["reserva_id"] for r in canceladas],
-        },
+        "reservas_canceladas": cerradas_como(
+            "cancelada", "se mide por fecha de estadía; la fecha de cancelación no está en reservas"),
+        "reservas_no_llegaron": cerradas_como(
+            "no_llego", "no-show registrado por recepción; no cuenta como noche ocupada"),
         "reservas_registradas": {
             **_indicador(sum(registradas.values()), "reservas",
                          "reservas creadas dentro del periodo, por estado actual", "reservas.creado_en"),

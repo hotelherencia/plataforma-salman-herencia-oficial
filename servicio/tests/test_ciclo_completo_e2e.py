@@ -124,7 +124,7 @@ class CicloCompletoE2ETest(unittest.TestCase):
                 "fin": fin.isoformat(),
                 "personas": 2,
                 "huesped_nombre": "Camila Viajera",
-                "huesped_contacto": "camila@ejemplo.cl",
+                "huesped_contacto": "camila@ejemplo.cl · Doc: 12.345.678-5",
                 "referencia": ref,
             },
         )
@@ -320,7 +320,7 @@ class CicloCompletoE2ETest(unittest.TestCase):
         clave_fija = {"Idempotency-Key": "retry-ultima-hab-1"}
         cuerpo = {
             "tipo": "doble", "inicio": inicio.isoformat(), "fin": fin.isoformat(),
-            "personas": 2, "huesped_nombre": "Pedro Retry", "huesped_contacto": "pedro@ejemplo.cl",
+            "personas": 2, "huesped_nombre": "Pedro Retry", "huesped_contacto": "pedro@ejemplo.cl · Doc: 12.345.678-5",
         }
         r1 = self.publico.post("/publico/solicitudes", headers=clave_fija, json=cuerpo)
         self.assertEqual(r1.status_code, 201, r1.text)

@@ -27,7 +27,8 @@ ocupación no debe listarlas todas como «fuera de servicio».
 Decisión precios (2026-11-12, dueño): precios fijos referenciales
 Single 47000 / Doble o matrimonial 55000 / Triple 65000 para todas las
 fechas. Desde la migración 0022 se guardan como precio base del tipo (fuente
-única de precio), ya no como tarifas por habitación. TAR-07 cuádruple sigue
+única de precio), ya no como tarifas por habitación. Matrimonial + 1 pasa a
+65000 desde el 2026-12-21 (migración 0079). TAR-07 cuádruple sigue
 bloqueada (R01).
 """
 from __future__ import annotations
@@ -51,7 +52,7 @@ PRECIO_FIJO_POR_TIPO = {
     "single": 47000,
     "doble": 55000,
     "matrimonial": 55000,
-    "matrimonial_mas_1": 55000,
+    "matrimonial_mas_1": 65000,
     "triple": 65000,
 }
 

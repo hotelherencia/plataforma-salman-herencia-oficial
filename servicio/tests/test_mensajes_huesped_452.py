@@ -148,7 +148,7 @@ class MensajesTest(unittest.TestCase):
         r = TestClient(self.app).post("/publico/solicitudes", headers={"Idempotency-Key": "pub-452-conv-xxxxxxxxxxxx"}, json={
             "tipo": "doble", "inicio": str(HOY + timedelta(days=5)), "fin": str(HOY + timedelta(days=7)),
             "personas": 2, "huesped_nombre": "Luis Web",
-            "huesped_contacto": "luis@example.com · Tel: 9 8765 4321"})
+            "huesped_contacto": "luis@example.com · Tel: 9 8765 4321 · Doc: 12.345.678-5"})
         self.assertEqual(r.status_code, 201, r.text)
         sid = r.json()["solicitud_id"]
         c = self.recep.post(f"/hotel/solicitudes/{sid}/conversion", headers=self._h(), json={})

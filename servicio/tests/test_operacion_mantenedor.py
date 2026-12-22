@@ -246,6 +246,42 @@ class MantenedorHabitacionesTest(BaseOperacion):
                             json={"en_servicio": False, "motivo": "daño"}, headers=self.clave())
         self.assertEqual(r.status_code, 409, r.text)
 
+    def servicio(self, **cuerpo):
+        return self.admin.post("/hotel/habitaciones/HAB-M-1/servicio", json=cuerpo, headers=self.clave("srv"))
+
+    def test_retiro_por_fechas_vuelve_sola_y_respeta_reservas(self):
+        reserva = self.reservar("HAB-M-1", iso(5), iso(7))
+        # una reserva dentro del rango lo impide y nada cambia
+        r = self.servicio(en_servicio=False, motivo="pintura", desde=iso(6), hasta=iso(9))
+        self.assertEqual((r.status_code, r.json()["reservas_vigentes"]), (409, [reserva["reserva_id"]]))
+        self.assertIn("HAB-M-1", self.oferta_ids(iso(8), iso(9)))
+        # fuera de sus noches sí se puede (la salida del día 7 no choca)
+        r = self.servicio(en_servicio=False, motivo="pintura", desde=iso(7), hasta=iso(10))
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()["cambio"], r.json()["en_servicio"], r.json()["desde"], r.json()["hasta"]),
+                         (True, False, iso(7), iso(10)))
+        self.assertNotIn("HAB-M-1", self.oferta_ids(iso(9), iso(11)))
+        self.assertIn("HAB-M-1", self.oferta_ids(iso(10), iso(12)))  # vuelve sola
+        self.assertIn("HAB-M-1", self.oferta_ids(iso(1), iso(3)))
+        ficha = self.admin.get("/hotel/habitaciones/HAB-M-1").json()
+        self.assertEqual((ficha["en_servicio"], ficha["mantenimiento_desde"], ficha["mantenimiento_hasta"],
+                          ficha["motivo_fuera_de_servicio"]), (True, iso(7), iso(10), "pintura"))
+        # reincorporar antes de tiempo libera las fechas y limpia el motivo
+        r = self.servicio(en_servicio=True)
+        self.assertEqual((r.status_code, r.json()["cambio"], r.json()["motivo"]), (200, True, None))
+        self.assertIn("HAB-M-1", self.oferta_ids(iso(8), iso(9)))
+        self.assertIsNone(self.admin.get("/hotel/habitaciones/HAB-M-1").json()["motivo_fuera_de_servicio"])
+        resultados = [f[0] for f in self.sql("SELECT resultado FROM auditoria WHERE accion = 'habitacion-servicio' "
+                                             "ORDER BY creado_en")]
+        self.assertEqual(resultados, [f"retirada: pintura ({iso(7)} → {iso(10)})", "reincorporada"])
+
+    def test_retiro_por_fechas_rechaza_rangos_invalidos(self):
+        for cuerpo in ({"hasta": iso(0)}, {"desde": iso(3)}, {"desde": iso(3), "hasta": iso(3)},
+                       {"desde": iso(-5), "hasta": iso(-1)}):
+            self.assertEqual(self.servicio(en_servicio=False, motivo="pintura", **cuerpo).status_code, 422, cuerpo)
+        self.assertEqual(self.servicio(en_servicio=False, hasta=iso(3)).status_code, 422)  # sin motivo
+        self.assertEqual(self.servicio(en_servicio=True, hasta=iso(3)).status_code, 422)
+
     def test_ca_hab_05_no_hay_borrado_fisico(self):
         esquema = self.admin.get("/openapi.json").json()
         for ruta, operaciones in esquema["paths"].items():
@@ -409,6 +445,7 @@ class IndicadoresTest(BaseOperacion):
         _reserva(conexion, "RSV-I-CON", "HAB-I-3", d(0), d(2), "confirmada")
         _reserva(conexion, "RSV-I-CAN", "HAB-I-1", d(0), d(3), "cancelada")
         _reserva(conexion, "RSV-I-VEN", "HAB-I-3", d(-3), d(-2), "confirmada")
+        _reserva(conexion, "RSV-I-NOL", "HAB-I-3", d(-2), d(-1), "no_llego")
 
     def indicadores(self, consulta, cliente=None):
         r = (cliente or self.admin).get(f"/hotel/indicadores?{consulta}")
@@ -424,7 +461,8 @@ class IndicadoresTest(BaseOperacion):
         self.assertEqual(p["noches_reservadas"]["valor"], 6)
         self.assertAlmostEqual(p["ocupacion_reservada"]["valor"], 0.5)
         self.assertEqual((p["reservas_canceladas"]["valor"], p["reservas_canceladas"]["noches"]), (1, 2))
-        self.assertEqual(p["reservas_registradas"]["valor"], 6)
+        self.assertEqual((p["reservas_no_llegaron"]["valor"], p["reservas_no_llegaron"]["noches"]), (1, 1))
+        self.assertEqual(p["reservas_registradas"]["valor"], 7)
         for nombre, indicador in {**p, **cuerpo["hoy"]}.items():
             with self.subTest(indicador=nombre):
                 for campo in ("valor", "unidad", "formula", "fuente", "limitaciones"):
@@ -462,7 +500,7 @@ class IndicadoresTest(BaseOperacion):
         for campo in financieros:  # el administrador los recibe
             self.assertIn(campo, cuerpo["periodo_indicadores"])
         self.assertFalse(any("ADR" in x["indicador"] for x in cuerpo["no_disponibles"]))  # ya no son «no disponibles»
-        self.assertTrue(any("no-show" in x["indicador"] for x in cuerpo["no_disponibles"]))
+        self.assertFalse(any("no-show" in x["indicador"] for x in cuerpo["no_disponibles"]))
         self.assertNotIn("_clp", str(cuerpo["hoy"]))  # la situación del día no lleva dinero
         for usuario, clave in (("recepcion1", "clave-recepcion"), ("caja1", "clave-caja")):
             vista = self.indicadores("", self.login(usuario, clave))

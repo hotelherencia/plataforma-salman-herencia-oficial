@@ -26,10 +26,10 @@ Propuesta en `lote_b1_inventario_propuesto.json` (siembra borrador). Confirmar o
 |---|---|---|---|---|---|---|
 | HAB-01 | 1 | Matrimonial | matrimonial | 2 | no hasta tarifa+servicio | |
 | HAB-02 | 2 | Matrimonial | matrimonial | 2 | no | |
-| HAB-03 | 3 | Doble | doble | 2 | no | |
+| HAB-03 | 3 | Doble | matrimonial | 2 | no | corregido 2026-12-20 según tabla del hotel: Matrimonial |
 | HAB-04 | 4 | Matrimonial | matrimonial | 2 | no | |
 | HAB-05 | 5 | Doble | doble | 2 | no | |
-| HAB-06 | 6 | Matrimonial | matrimonial | 2 | no | |
+| HAB-06 | 6 | Matrimonial | doble | 2 | no | corregido 2026-12-20 según tabla del hotel: Doble, 2 camas |
 | HAB-07 | 7 | Single | single | 1 | no | |
 | HAB-08 | 8 | Matrimonial +1 | matrimonial_mas_1 | 3 (R02) | no | **verificar capacidad** |
 | HAB-09 | 9 | Matrimonial | matrimonial | 2 | no | |
@@ -55,6 +55,7 @@ Salman necesita por **cada habitación vendible**: monto CLP, desde, hasta.
 | Doble | 55000 | | | | | |
 | Matrimonial | 55000 | | | | | |
 | Triple | 65000 | | | | | |
+| Matrimonial +1 (decisión 2026-12-21, no viene en el ZIP) | 65000 | | | | | HAB-08, HAB-16 |
 | Cuadruple | 82000 | | | | | ver D4 |
 
 Canal declarado ZIP: `DIRECTO_POR_CONFIRMAR_MAPEO` → mapear a: ________

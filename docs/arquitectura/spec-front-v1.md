@@ -30,10 +30,16 @@ Consume y solo consume [spec-api-v1.md](spec-api-v1.md) en el origen
 1. `/hotel/habitaciones` — inventario, alta de habitación (admin, solo crear
    desde 2026-11-03); completar limpieza y abrir o cerrar mantenimiento, cada
    acción con su clave de idempotencia (2026-10-30). Desde 2026-11-03 la
-   edición, la tarifa y el retiro viven en la ficha (ruta 12).
+   edición, la tarifa y el retiro viven en la ficha (ruta 12). Desde 2026-12-20
+   toda la fila abre la ficha, «Retirar de operación» reemplaza al
+   mantenimiento (con fecha de vuelta opcional, en la ficha), y en la lista
+   solo queda «Completar limpieza» en las habitaciones que la tienen
+   pendiente (sin selección de fila ni barra contextual).
 2. `/hotel/oferta` — consulta de disponibilidad con tarifa y vencimiento.
 3. `/hotel/reserva` («Nueva reserva» en el menú) — confirmación con clave de
-   idempotencia estable (ver «Idempotencia en el cliente»).
+   idempotencia estable (ver «Idempotencia en el cliente»). Desde 2026-12-21
+   exige al menos un correo o un teléfono del huésped o titular, en «1
+   habitación» y en «Varias habitaciones»; en la reserva provisoria no se pide.
 4. `/hotel/reservas` («Buscar reservas» en el menú) — búsqueda con filtros
    por periodo, fecha, estado, texto y habitación; enlaza al detalle
    (2026-10-30).
@@ -51,8 +57,8 @@ Consume y solo consume [spec-api-v1.md](spec-api-v1.md) en el origen
 11. `/hotel/ocupacion` — rejilla habitación × noche de `GET /hotel/ocupacion`
     con leyenda de estados; cada celda con reserva enlaza a su detalle
     (2026-11-03).
-12. `/hotel/habitaciones/[id]` — ficha de la habitación: edición de tipo y
-    capacidad, tarifa nueva, retiro/reincorporación (administrador),
+12. `/hotel/habitaciones/[id]` — ficha de la habitación: datos en solo lectura
+    (sin formulario de edición desde 2026-12-20), tarifa nueva, retiro con o sin fecha de vuelta/reincorporación (administrador),
     historial de tarifas, reservas, tareas y auditoría (2026-11-03). El alta en
     `/hotel/habitaciones` envía `If-None-Match: *`.
 13. `/hotel/reservas/[id]` — detalle de la reserva con su cuenta; la búsqueda
@@ -106,8 +112,10 @@ de red **no** la cambia; una respuesta 2xx la reemplaza por una clave nueva;
 y un rechazo definitivo 4xx también la renueva (REQUISITO PROPUESTO
 2026-11-03, V1-ISSUE-13: corregir la causa y reintentar no debe devolver la
 respuesta guardada bajo la clave quemada). `habitaciones` tiene dos formularios
-(alta y tarifa): cada uno lleva su clave. El otro modo de acuñar una clave es
-un botón «Nueva operación», presente en toda pantalla con mutación. Si el
+(alta y tarifa): cada uno lleva su clave. El botón «Limpiar mensajes» (antes
+«Nueva operación», 2026-12-17) aparece solo si hay un resultado o un error en
+pantalla, los quita y **no** renueva la clave: tras un error de red, conservarla
+es lo que evita duplicar la operación. Si el
 usuario cambia el cuerpo y reintenta con la clave vieja, la API responde 409 y
 la pantalla lo muestra; con la renovación automática del 4xx el reintento
 corregido ejecuta con clave nueva. El front no calcula tarifa, cupo ni saldo.

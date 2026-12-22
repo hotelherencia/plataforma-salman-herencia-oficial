@@ -8,7 +8,6 @@ describe('Auditoría UI/UX de controles, alineación y cero botones repetidos (2
   it('usa BarraContextual y SelectorFila en todas las vistas con tablas o listados repetitivos', () => {
     const vistas = [
       '../app/hotel/_componentes/lista-reservas.js',
-      '../app/hotel/_componentes/inventario-habitaciones.js',
       '../app/hotel/leads/page.js',
       '../app/hotel/solicitudes/page.js',
       '../app/hotel/clientes/page.js',
@@ -23,6 +22,20 @@ describe('Auditoría UI/UX de controles, alineación y cero botones repetidos (2
       assert.ok(src.includes('BarraContextual'), `${v}: debe usar BarraContextual`)
       assert.ok(src.includes('SelectorFila'), `${v}: debe usar SelectorFila`)
     }
+  })
+
+  it('en el inventario de habitaciones la fila abre la ficha y solo queda «Completar limpieza» donde hace falta', () => {
+    const tabla = leer('../app/hotel/_componentes/inventario-habitaciones.js')
+    const ficha = leer('../app/hotel/habitaciones/[id]/page.js')
+    const css = leer('../app/diseno.css')
+    assert.ok(!tabla.includes('BarraContextual') && !tabla.includes('SelectorFila'), 'sin selección previa')
+    assert.ok(tabla.includes('className="inventario-enlace"'))
+    assert.ok(css.includes('.inventario-enlace::after'), 'el enlace cubre la fila')
+    assert.match(tabla, /limpiezaPorCompletar\(h\) && \(/)
+    assert.ok(!tabla.includes('Abrir mantenimiento') && !ficha.includes('Abrir mantenimiento'), 'la app ya no abre mantenimientos')
+    assert.ok(ficha.includes('Vuelve a la venta (opcional)'), 'el retiro por fechas cumple esa función')
+    assert.ok(!ficha.includes('Editar datos'), 'la ficha muestra los datos sin formulario de edición')
+    for (const dato of ['Camas', 'Baño', 'Equipamiento']) assert.ok(!ficha.includes(`<dt>${dato}</dt>`), `${dato} no se muestra`)
   })
 
   it('mantiene etiquetas legibles en castellano en combo lists (sin valores crudos en_estadia)', () => {

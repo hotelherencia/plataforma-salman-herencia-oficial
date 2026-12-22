@@ -21,6 +21,8 @@ from .dominio import (
     OfertaVigente,
     Pago,
     PedidoHabitacion,
+    PenalidadCancelacion,
+    PoliticaCancelacion,
     PropuestaCambio,
     PropuestaUpsell,
     ProyeccionPublica,
@@ -45,8 +47,9 @@ ESTADO_NO_VENDIBLE = "estado no vendible"
 EMPRESA_DESCONOCIDA = "empresa desconocida"
 TAREA_INEXISTENTE = "tarea inexistente"
 
-# Propuesta técnica (README del incremento 1): cancelación gratuita hasta 24 h
-# antes de la llegada (ratificado por Administración 21-11-2026); la llegada se toma a la hora de check-in fijada abajo.
+# Regla por defecto, para reservas sin política guardada: cancelación gratuita hasta 24 h antes de la
+# llegada (ratificado por Administración 21-11-2026) y después la primera noche. Las demás se rigen por
+# la política congelada en la reserva (`PoliticaCancelacion`, decisión 2026-12-21).
 LIMITE_CANCELACION_GRATUITA = timedelta(hours=24)
 HORA_LLEGADA = time(14, 0)
 POLITICA_CANCELACION = (
@@ -55,6 +58,71 @@ POLITICA_CANCELACION = (
 )
 VIGENCIA_OFERTA = timedelta(minutes=15)
 
+# Motivos por los que una cancelación no lleva penalidad.
+AGENCIA_EXTERNA = "agencia_externa"
+DENTRO_DE_PLAZO = "dentro_de_plazo"
+SIN_DEFINIR = "sin_definir"
+SIN_COSTO = "sin_costo"
+
+
+def penalidad_de_cancelacion(
+    inicio: date, ahora: datetime, primera_noche_clp: int, politica: PoliticaCancelacion | None = None
+) -> PenalidadCancelacion:
+    """Cuánto cuesta cancelar en `ahora`. No tiene efectos: sirve para informar antes de cancelar y es
+    la misma regla que aplica `cancelar`. La penalidad nunca supera el total de la reserva."""
+    if politica is not None and politica.exenta:
+        return PenalidadCancelacion(0, sin_cobro=AGENCIA_EXTERNA)
+    if politica is None:
+        plazo, tipo, valor = LIMITE_CANCELACION_GRATUITA, "primera_noche", None
+    else:
+        tipo, valor = politica.penalidad_tipo, politica.penalidad_valor
+        if politica.horas_sin_cargo is None or tipo is None or (tipo != "primera_noche" and valor is None):
+            return PenalidadCancelacion(0, sin_cobro=SIN_DEFINIR)
+        plazo = timedelta(hours=politica.horas_sin_cargo)
+    llegada = datetime.combine(inicio, (politica.hora_llegada if politica else None) or HORA_LLEGADA)
+    limite = llegada - plazo
+    if ahora <= limite:
+        return PenalidadCancelacion(0, sin_cobro=DENTRO_DE_PLAZO, sin_cargo_hasta=limite)
+    monto, detalle = _monto_de_penalidad(tipo, valor, primera_noche_clp, politica)
+    if monto <= 0:
+        return PenalidadCancelacion(0, sin_cobro=SIN_COSTO, sin_cargo_hasta=limite)
+    return PenalidadCancelacion(monto, f"Cancelación fuera de plazo: {detalle}", sin_cargo_hasta=limite)
+
+
+def _monto_de_penalidad(
+    tipo: str, valor: int | None, primera_noche_clp: int, politica: PoliticaCancelacion | None
+) -> tuple[int, str]:
+    """(monto, detalle legible) de una penalidad definida, con tope en el total de la reserva."""
+    if tipo == "primera_noche":
+        monto, detalle = primera_noche_clp, "primera noche"
+    elif tipo == "porcentaje":
+        monto, detalle = (politica.total_clp * valor + 50) // 100, f"{valor} % de la reserva"
+    elif tipo == "monto":
+        monto, detalle = valor, "monto fijo"
+    else:
+        raise ValueError(f"penalidad desconocida: {tipo}")
+    return (monto if politica is None else min(monto, politica.total_clp)), detalle
+
+
+def admite_no_llego(inicio: date, ahora: datetime) -> bool:
+    """Se puede registrar que no llegó desde el día siguiente: esa noche aún podría llegar tarde."""
+    return ahora.date() > inicio
+
+
+def penalidad_de_no_llegada(
+    primera_noche_clp: int, politica: PoliticaCancelacion | None = None
+) -> PenalidadCancelacion:
+    """Cuánto cuesta no presentarse (no-show). Sin política guardada, la primera noche."""
+    if politica is not None and politica.exenta:
+        return PenalidadCancelacion(0, sin_cobro=AGENCIA_EXTERNA)
+    tipo, valor = ("primera_noche", None) if politica is None else (politica.penalidad_tipo, politica.penalidad_valor)
+    if tipo is None or (tipo != "primera_noche" and valor is None):
+        return PenalidadCancelacion(0, sin_cobro=SIN_DEFINIR)
+    monto, detalle = _monto_de_penalidad(tipo, valor, primera_noche_clp, politica)
+    if monto <= 0:
+        return PenalidadCancelacion(0, sin_cobro=SIN_COSTO)
+    return PenalidadCancelacion(monto, f"No llegó: {detalle}")
+
 
 class AccesoDenegado(Exception):
     pass
@@ -62,6 +130,10 @@ class AccesoDenegado(Exception):
 
 class ReservaNoCancelable(Exception):
     pass
+
+
+class NoLlegadaPrematura(Exception):
+    """Todavía es el día de la llegada (o antes): el huésped aún puede llegar."""
 
 
 class CargoNoReversible(Exception):
@@ -524,22 +596,54 @@ class ServicioHotelInventario:
             self._unidades[unidad_id] = actualizada
             return actualizada
 
-    def cancelar(self, empresa_id: str, reserva_id: str, ahora: datetime) -> ResultadoCancelacion:
+    def cancelar(
+        self,
+        empresa_id: str,
+        reserva_id: str,
+        ahora: datetime,
+        politica: PoliticaCancelacion | None = None,
+        perdonar: bool = False,
+    ) -> ResultadoCancelacion:
+        """Cancela con la política de la reserva; `perdonar` deja la penalidad calculada pero sin cargo."""
         self._exigir_empresa(empresa_id)
         with self._cerrojo:
             reserva = self._reservas.get(reserva_id)
             if reserva is None or reserva.estado is not EstadoReserva.CONFIRMADA:
                 raise ReservaNoCancelable(reserva_id)
-            cancelada = replace(reserva, estado=EstadoReserva.CANCELADA)
-            self._reservas[reserva_id] = cancelada
-            llegada = datetime.combine(reserva.inicio, HORA_LLEGADA)
-            if llegada - ahora >= LIMITE_CANCELACION_GRATUITA:
-                return ResultadoCancelacion(reserva=cancelada, cargo=None)
-            tarifa = self._tarifa_de_reserva(reserva_id)
-            cargo = self._asentar(
-                reserva_id, TipoCargo.CARGO, "Cancelación fuera de plazo: primera noche", tarifa
+            penalidad = penalidad_de_cancelacion(
+                reserva.inicio, ahora, self._tarifa_de_reserva(reserva_id), politica
             )
-            return ResultadoCancelacion(reserva=cancelada, cargo=cargo)
+            return self._cerrar_sin_estadia(reserva, EstadoReserva.CANCELADA, penalidad, perdonar)
+
+    def marcar_no_llego(
+        self,
+        empresa_id: str,
+        reserva_id: str,
+        ahora: datetime,
+        politica: PoliticaCancelacion | None = None,
+        perdonar: bool = False,
+    ) -> ResultadoCancelacion:
+        """Cierra una reserva cuyo huésped no se presentó, con la política de no llegada de la reserva.
+        No es una noche ocupada: libera la unidad igual que una cancelación."""
+        self._exigir_empresa(empresa_id)
+        with self._cerrojo:
+            reserva = self._reservas.get(reserva_id)
+            if reserva is None or reserva.estado is not EstadoReserva.CONFIRMADA:
+                raise ReservaNoCancelable(reserva_id)
+            if not admite_no_llego(reserva.inicio, ahora):
+                raise NoLlegadaPrematura(reserva_id)
+            penalidad = penalidad_de_no_llegada(self._tarifa_de_reserva(reserva_id), politica)
+            return self._cerrar_sin_estadia(reserva, EstadoReserva.NO_LLEGO, penalidad, perdonar)
+
+    def _cerrar_sin_estadia(
+        self, reserva: Reserva, estado: EstadoReserva, penalidad: PenalidadCancelacion, perdonar: bool
+    ) -> ResultadoCancelacion:
+        cerrada = replace(reserva, estado=estado)
+        self._reservas[reserva.id] = cerrada
+        cargo = None
+        if penalidad.monto_clp and not perdonar:
+            cargo = self._asentar(reserva.id, TipoCargo.CARGO, penalidad.concepto, penalidad.monto_clp)
+        return ResultadoCancelacion(reserva=cerrada, cargo=cargo, penalidad=penalidad)
 
     ESTADOS_CON_CUENTA_ABIERTA = (EstadoReserva.CONFIRMADA, EstadoReserva.HOSPEDADA)
 

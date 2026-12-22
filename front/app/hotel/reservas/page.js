@@ -55,6 +55,7 @@ export default function Reservas() {
             <option value="en_estadia">En estadía</option>
             <option value="finalizada">Finalizada</option>
             <option value="cancelada">Cancelada</option>
+            <option value="no_llego">No llegó</option>
           </CampoSelect>
           <Campo etiqueta="Texto (id, huésped, documento o habitación)" value={filtros.texto} onChange={(e) => setFiltros({ ...filtros, texto: e.target.value })} />
           <button type="submit" className="boton-primario">Buscar</button>
