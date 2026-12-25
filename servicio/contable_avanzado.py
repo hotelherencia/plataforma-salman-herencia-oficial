@@ -120,7 +120,7 @@ def cuadratura_diaria(
     imputaciones de pago, anticipos (abonos) y caja del día."""
     habitaciones = panel._habitaciones(conexion, None, solo_inventario_real=solo_inventario_real)
     ids = [h["habitacion_id"] for h in habitaciones]
-    tasa = iva.tasa(conexion)
+    tasa = iva.tasa_en(conexion, fecha)
 
     reservas = conexion.execute(
         "SELECT r.id, r.habitacion_id, r.huesped_nombre, r.estado, r.inicio, r.fin, r.tarifa_noche_aceptada_clp "
@@ -333,7 +333,7 @@ def matriz_mensual(
     con totales por habitación, totales por día y KPIs reales del mes."""
     desde, hasta, dias_mes = _rango_mes(anio, mes)
     hoy = hoy or contabilidad.hoy_chile()
-    tasa = iva.tasa(conexion)
+    tasa = iva.tasa_en(conexion, hasta - timedelta(days=1))
     dias = [desde + timedelta(days=i) for i in range(dias_mes)]
 
     habitaciones = panel._habitaciones(conexion, None, solo_inventario_real=solo_inventario_real)
@@ -740,7 +740,7 @@ def indicadores_ejecutivos(
         ).fetchall():
             tarifas_base[rid] = int(tbase or 0)
     precios_noche = _precios_noche_reservas(conexion, rids, desde, hasta)
-    tasa = iva.tasa(conexion)
+    tasa = iva.tasa_en(conexion, hasta - timedelta(days=1))
 
     unidades_pasadas = 0
     noches_ocupadas = 0

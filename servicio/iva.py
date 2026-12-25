@@ -16,6 +16,7 @@ front (front/lib/iva.js) den exactamente lo mismo.
 """
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 import psycopg
@@ -52,6 +53,15 @@ def desglose(precio_con_iva: int | None, tasa) -> dict | None:
 def tasa(conexion: psycopg.Connection) -> Decimal:
     fila = conexion.execute("SELECT valor FROM ajustes_plataforma WHERE clave = %s", (CLAVE_TASA,)).fetchone()
     return Decimal(fila[0]) if fila else TASA_POR_DEFECTO
+
+
+def tasa_en(conexion: psycopg.Connection, fecha: date) -> Decimal:
+    """Tasa que regía en `fecha` (historial de la migración 0081): un reporte pasado no cambia al
+    cambiar la tasa vigente."""
+    fila = conexion.execute(
+        "SELECT tasa FROM iva_tasas WHERE vigente_desde <= %s ORDER BY vigente_desde DESC LIMIT 1", (fecha,)
+    ).fetchone()
+    return Decimal(fila[0]) if fila else tasa(conexion)
 
 
 def fijar_tasa(conexion: psycopg.Connection, nueva: Decimal, actor: str) -> tuple[Decimal, Decimal]:

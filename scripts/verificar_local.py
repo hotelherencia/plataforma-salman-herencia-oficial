@@ -14,7 +14,7 @@ hechos antes de publicar:
    manual). pytest recoge también las funciones estilo pytest que
    `unittest discover` se saltaba (AI-001 / SEC-010, auditoría 2026-11-16);
 4. landing: unitarios del CTA y del formulario de leads;
-5. front: build de producción (con API_BASE_URL horneado, como se despliega).
+5. front: pruebas unitarias y build de producción (con API_BASE_URL horneado, como se despliega).
 
 Dependencias: `uv sync --frozen` sobre `uv.lock` (las mismas versiones que
 se despliegan; antes se instalaba desde requirements.txt sin lock) más
@@ -108,8 +108,8 @@ def main() -> int:
         paso("4) landing unitarios", ["node", "--test", "landing/test/*.test.mjs"])
         env_front = os.environ.copy()
         env_front["API_BASE_URL"] = "http://127.0.0.1:8080"
-        paso("5) front build de producción",
-             ["bash", "-c", "npm ci --no-audit --no-fund && npm run build"],
+        paso("5) front: unitarios y build de producción",
+             ["bash", "-c", "npm ci --no-audit --no-fund && npm test && npm run build"],
              cwd=ROOT / "front", env_extra=env_front)
     finally:
         subprocess.run(["psql", f"{BASE}/postgres", "-c", f"DROP DATABASE IF EXISTS {NOMBRE_BASE} WITH (FORCE)"],
