@@ -113,7 +113,7 @@ export function ReporteIncidencia({ habitacionId, alGuardar }) {
               <select className="entrada" value={habitacion} onChange={(e) => setHabitacion(e.target.value)}>
                 <option value="">Selecciona habitación…</option>
                 {habitaciones.map((h) => (
-                  <option key={h.id} value={h.id}>{h.id}</option>
+                  <option key={h.habitacion_id} value={h.habitacion_id}>{h.habitacion_id}</option>
                 ))}
               </select>
             ) : (
