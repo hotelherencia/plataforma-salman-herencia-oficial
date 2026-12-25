@@ -49,6 +49,24 @@ class PoliticasDominioTest(unittest.TestCase):
         self.assertEqual(politicas.sin_jerga("Se cobra (Control-no-show)."), "Se cobra.")
         self.assertIsNone(politicas.sin_jerga(None))
 
+    def test_no_show_y_booking_sin_jerga_ni_comision_y_respeta_lo_que_edito_el_hotel(self):
+        guardada = politicas.inicial()
+        booking = next(f for f in guardada["faq"] if "Booking" in f["pregunta"])
+        nuevos = (guardada["no_show"]["texto_visible"], booking["respuesta"])
+        for texto in nuevos:
+            self.assertNotRegex(texto.lower(), "no-show|comisi|%")
+        guardada["no_show"]["texto_visible"] = (
+            "Control no-show: si no se anula con 24 h de anticipación se cobra el total de la reserva.")
+        booking["respuesta"] = (
+            "Las reservas de Booking se rigen por las condiciones de esa plataforma (comisión del 15 %); "
+            "el control no-show directo del hotel no se aplica a ellas.")
+        leida = politicas.validar_cuerpo(guardada)
+        self.assertEqual(leida["no_show"]["texto_visible"], nuevos[0])
+        self.assertIn(nuevos[1], [f["respuesta"] for f in leida["faq"]])
+        guardada["no_show"]["texto_visible"] = "Avísanos si no llegas: cobramos la primera noche."
+        self.assertEqual(politicas.validar_cuerpo(guardada)["no_show"]["texto_visible"],
+                         "Avísanos si no llegas: cobramos la primera noche.")
+
     def test_inicial_marca_pendientes_sin_inventar(self):
         cuerpo = politicas.inicial()
         self.assertEqual(cuerpo["llegada_salida"]["hora_llegada_desde"], "14:00")
