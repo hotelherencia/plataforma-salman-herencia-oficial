@@ -38,6 +38,17 @@ describe('Auditoría UI/UX de controles, alineación y cero botones repetidos (2
     for (const dato of ['Camas', 'Baño', 'Equipamiento']) assert.ok(!ficha.includes(`<dt>${dato}</dt>`), `${dato} no se muestra`)
   })
 
+  it('el estado de habitaciones muestra la situación de hoy y no repite el alta de Configuración', () => {
+    const tabla = leer('../app/hotel/_componentes/inventario-habitaciones.js')
+    const pagina = leer('../app/hotel/habitaciones/page.js')
+    for (const etiqueta of ['Libre', 'Llega hoy', 'Llegada atrasada', 'Ocupada', 'Sale hoy']) {
+      assert.ok(tabla.includes(`['${etiqueta}', `), `falta «${etiqueta}»`)
+    }
+    assert.ok(!tabla.includes("'Disponible'"), '«Disponible» no distinguía una habitación reservada para hoy')
+    assert.ok(!pagina.includes('Dar de alta') && !pagina.includes("metodo: 'PUT'"), 'el alta vive en Configuración')
+    assert.ok(leer('../app/hotel/_componentes/mantenedor-tipos-precios.js').includes('Agregar habitaciones'))
+  })
+
   it('mantiene etiquetas legibles en castellano en combo lists (sin valores crudos en_estadia)', () => {
     const reservas = leer('../app/hotel/reservas/page.js')
     const panel = leer('../app/hotel/panel/page.js')

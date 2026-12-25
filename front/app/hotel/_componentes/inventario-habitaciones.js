@@ -14,11 +14,30 @@ import { nombreTipo } from '../../reservar/continuidad'
  * limpieza», y solo en las habitaciones que la tienen pendiente (2026-12-20).
  */
 
-const ETIQUETA_OPERATIVO = {
-  disponible: 'Disponible',
-  ocupada: 'Ocupada',
+// Retiros: mandan sobre la situación del día.
+const ETIQUETA_RETIRO = {
   bloqueada: 'Bloqueada',
   fuera_de_servicio: 'Fuera de servicio',
+}
+
+// Situación de hoy según las reservas (`situacion` de GET /hotel/habitaciones): [etiqueta, clase, explicación].
+const SITUACION = {
+  libre: ['Libre', 'estado-libre', 'Sin huésped ni reserva para esta noche'],
+  llega_hoy: ['Llega hoy', 'estado-confirmada', 'Reservada: el huésped llega hoy'],
+  llegada_atrasada: ['Llegada atrasada', 'estado-cancelada', 'Reservada: el huésped debió llegar antes de hoy y no se ha registrado su llegada'],
+  ocupada: ['Ocupada', 'estado-en_estadia', 'Huésped alojado'],
+  sale_hoy: ['Sale hoy', 'estado-finalizada', 'Huésped alojado: su salida es hoy'],
+}
+
+/** Lo que muestra la columna Estado: primero los retiros y, si no hay, la situación de hoy. */
+function estadoDeHoy(h) {
+  const porFechas = h.estado_operativo === 'fuera_de_servicio' ? null : retiroPorFechas(h)
+  const retiro = porFechas ? `Retiro ${textoRetiro(porFechas)}` : undefined
+  if (porFechas && !porFechas.programado) return ['Retirada', 'estado-cancelada', retiro]
+  if (ETIQUETA_RETIRO[h.estado_operativo]) return [ETIQUETA_RETIRO[h.estado_operativo], `estado-${h.estado_operativo}`, retiro]
+  // Con una API anterior no llega `situacion`: solo se afirma lo que se sabe (ocupada), nunca «Libre».
+  const [etiqueta, clase, explicacion] = SITUACION[h.situacion || h.estado_operativo] || ['—', '', 'Situación de hoy no disponible']
+  return [etiqueta, clase, retiro ? `${explicacion}. ${retiro}` : explicacion]
 }
 
 const ETIQUETA_PREPARACION = {
@@ -60,7 +79,7 @@ export function InventarioHabitaciones({ habitaciones, rol, alLimpiar }) {
 }
 
 export function FilaHabitacion({ habitacion: h, conAccion = false, alLimpiar }) {
-  const porFechas = h.estado_operativo === 'fuera_de_servicio' ? null : retiroPorFechas(h)
+  const [estado, claseEstado, detalleEstado] = estadoDeHoy(h)
   return (
     <li className="inventario-fila" role="row">
       <span role="cell" className="reserva-id">
@@ -75,9 +94,7 @@ export function FilaHabitacion({ habitacion: h, conAccion = false, alLimpiar }) 
       </span>
       <span role="cell" className="reserva-celda inventario-tipo">{nombreTipo(h.tipo)}</span>
       <span role="cell" className="reserva-celda inventario-capacidad">{h.capacidad}</span>
-      <span role="cell" className={`reserva-estado ${porFechas && !porFechas.programado ? 'estado-cancelada' : `estado-${h.estado_operativo}`}`} title={porFechas ? `Retiro ${textoRetiro(porFechas)}` : undefined}>
-        {porFechas && !porFechas.programado ? 'Retirada' : ETIQUETA_OPERATIVO[h.estado_operativo] || h.estado_operativo}
-      </span>
+      <span role="cell" className={`reserva-estado ${claseEstado}`} title={detalleEstado}>{estado}</span>
       <span role="cell" className={`reserva-estado preparacion-${h.estado_preparacion}`}>
         {ETIQUETA_PREPARACION[h.estado_preparacion] || h.estado_preparacion}
       </span>
@@ -106,7 +123,9 @@ export function InventarioVacio() {
   return (
     <div className="oferta-vacia">
       <p className="oferta-vacia-titulo">Todavía no hay habitaciones</p>
-      <p className="oferta-vacia-texto">Da de alta la primera unidad con el formulario de abajo.</p>
+      <p className="oferta-vacia-texto">
+        Se agregan en <Link href="/hotel/configuracion?seccion=tipos">Tipos, habitaciones y precios</Link>.
+      </p>
     </div>
   )
 }

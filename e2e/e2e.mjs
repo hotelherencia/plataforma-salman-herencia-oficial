@@ -282,12 +282,17 @@ try {
     const ctx = await contextoRol('admin')
     const page = await ctx.newPage()
     await loginUi(page, 'admin_e2e', process.env.ADMIN_CLAVE_E2E || 'E2eClave123')
-    await caso('HAB-02', '/hotel/habitaciones', 'alta desde la UI aparece en el inventario', 'administrador', 'HAB-201 creada y listada', async () => {
-      await page.goto(`${FRONT}/hotel/habitaciones`)
-      await page.waitForTimeout(1500)
-      await page.getByRole('textbox', { name: 'Habitación' }).first().fill(HAB_NUEVA)
-      await page.getByRole('button', { name: 'Dar de alta' }).click()
+    await caso('HAB-02', '/hotel/configuracion?seccion=tipos', 'alta desde la UI aparece en el inventario', 'administrador', 'HAB-201 creada y listada', async () => {
+      await page.goto(`${FRONT}/hotel/configuracion?seccion=tipos`)
+      const lote = page.locator('section[aria-labelledby="titulo-lote"]')
+      await lote.getByLabel('Tipo').selectOption('doble')
+      await lote.getByLabel('Prefijo').fill(`HAB-${RUN}-`)
+      await lote.getByLabel('Desde el número').fill('201')
+      await lote.getByLabel('Dígitos').fill('3')
+      await lote.getByRole('button', { name: 'Crear 1 habitación' }).click()
       await page.waitForTimeout(1800)
+      await page.goto(`${FRONT}/hotel/habitaciones`)
+      await page.waitForSelector('.inventario-fila')
       const filas = await page.evaluate(() => [...document.querySelectorAll('.inventario-fila')].map((f) => f.innerText))
       if (!filas.some((f) => f.includes(HAB_NUEVA))) throw new Error(`${HAB_NUEVA} no aparece en el inventario`)
       await evidencia(page, 'hab-02-alta')
@@ -752,23 +757,25 @@ try {
   })
 
   // ===== Q-bis. Renovación de clave tras 4xx (V1-ISSUE-13) =====
-  await caso('IDE-01', '/hotel/habitaciones', 'tras un 4xx la clave se renueva: corregir y reintentar ejecuta', 'administrador', '409 «ya existe» → cambiar id → reintento 201 sin recargar', async () => {
+  await caso('IDE-01', '/hotel/configuracion?seccion=tipos', 'tras un 4xx la clave se renueva: corregir y reintentar ejecuta', 'administrador', '409 «ya existe» → cambiar código → reintento 201 sin recargar', async () => {
     const ctx = await contextoRol('admin')
     const page = await ctx.newPage()
     await loginUi(page, 'admin_e2e', process.env.ADMIN_CLAVE_E2E || 'E2eClave123')
-    await page.goto(`${FRONT}/hotel/habitaciones`)
-    await page.waitForTimeout(1800)
-    await page.getByRole('textbox', { name: 'Habitación' }).first().fill(HAB_A) // ya existe → 409
-    await page.getByRole('button', { name: 'Dar de alta' }).click()
+    await page.goto(`${FRONT}/hotel/configuracion?seccion=tipos`)
+    const nuevoTipo = page.locator('section[aria-labelledby="titulo-nuevo-tipo"]')
+    await nuevoTipo.getByLabel('Nombre').fill(`Tipo ${RUN}`)
+    await nuevoTipo.getByLabel('Código').fill('doble') // ya existe → 409
+    await nuevoTipo.getByRole('button', { name: 'Crear tipo' }).click()
     await page.waitForTimeout(1600)
     const alerta1 = await alerta(page)
     if (!alerta1 || !alerta1.includes('ya existe')) throw new Error(`primer intento: ${alerta1}`)
-    await page.getByRole('textbox', { name: 'Habitación' }).first().fill(`HAB-${RUN}-NUEVA`)
-    await page.getByRole('button', { name: 'Dar de alta' }).click()
+    const codigo = `ide_${RUN}`
+    await nuevoTipo.getByLabel('Código').fill(codigo)
+    await nuevoTipo.getByRole('button', { name: 'Crear tipo' }).click()
     await page.waitForTimeout(1800)
-    const conf = await confirmacion(page)
     await ctx.close()
-    if (!conf) throw new Error('el reintento corregido no se confirmó (clave quemada)')
+    const tipos = await api('GET', '/hotel/tipos', { cookie: cookieAdmin })
+    if (!tipos.datos.tipos.some((t) => t.tipo_id === codigo)) throw new Error('el reintento corregido no se confirmó (clave quemada)')
     return '409 → corregir → 201 sin recargar'
   })
 

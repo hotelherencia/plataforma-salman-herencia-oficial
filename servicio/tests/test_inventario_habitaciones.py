@@ -5,11 +5,12 @@ Ejercita HTTP contra PostgreSQL real (mismo aislamiento que test_h6)."""
 import os
 import unittest
 from datetime import date, timedelta
+from unittest import mock
 
 import psycopg
 from fastapi.testclient import TestClient
 
-from servicio import seguridad
+from servicio import hotel_sql, seguridad
 from servicio.tests.aislamiento import exigir_base_libre
 from servicio.aplicacion import crear_app
 from servicio.configuracion import Configuracion
@@ -118,6 +119,71 @@ class InventarioHabitacionesTest(unittest.TestCase):
         habitaciones = {h["habitacion_id"]: h for h in cliente.get("/hotel/habitaciones").json()["habitaciones"]}
         self.assertEqual(habitaciones["HAB-INV-1"]["estado_preparacion"], "limpia")
         self.assertEqual(habitaciones["HAB-INV-1"]["tareas_pendientes"], 0)
+
+    def _reserva(self, inicio, fin, estado="confirmada", sufijo="1"):
+        with psycopg.connect(URL_TEST) as conexion:
+            conexion.execute(
+                "INSERT INTO reservas (id, empresa_id, habitacion_id, inicio, fin, huesped_nombre, "
+                "tarifa_noche_aceptada_clp, estado) VALUES (%s, %s, 'HAB-INV-1', %s, %s, 'Huésped Privado', 45000, %s)",
+                (f"RSV-SIT-{sufijo}", EMPRESA, inicio, fin, estado),
+            )
+
+    def _situacion(self, habitacion="HAB-INV-1"):
+        respuesta = self._login().get("/hotel/habitaciones")
+        self.assertEqual(respuesta.status_code, 200, respuesta.text)
+        self.assertNotIn("Huésped Privado", respuesta.text)
+        return {h["habitacion_id"]: h["situacion"] for h in respuesta.json()["habitaciones"]}[habitacion]
+
+    def test_situacion_de_hoy(self):
+        """2026-12-25: «disponible» no decía si la habitación tiene reserva para hoy."""
+        hoy = hotel_sql.ahora().date()
+
+        def dia(n):
+            return hoy + timedelta(days=n)
+
+        casos = [
+            ("sin reservas", None, "libre"),
+            ("llega hoy", (dia(0), dia(2), "confirmada"), "llega_hoy"),
+            ("debió llegar ayer y sigue reservada esta noche", (dia(-1), dia(1), "confirmada"), "llegada_atrasada"),
+            ("no llegó y su reserva termina hoy: ya no ocupa esta noche", (dia(-2), dia(0), "confirmada"), "libre"),
+            ("llega mañana", (dia(1), dia(3), "confirmada"), "libre"),
+            ("alojada", (dia(-1), dia(2), "en_estadia"), "ocupada"),
+            ("sale hoy", (dia(-2), dia(0), "en_estadia"), "sale_hoy"),
+            ("debió salir ayer y sigue alojada", (dia(-3), dia(-1), "en_estadia"), "ocupada"),
+            ("cancelada", (dia(0), dia(2), "cancelada"), "libre"),
+            ("marcada como no llegó", (dia(0), dia(2), "no_llego"), "libre"),
+            ("estadía cerrada", (dia(-2), dia(0), "finalizada"), "libre"),
+        ]
+        for nombre, reserva, esperada in casos:
+            with self.subTest(nombre):
+                with psycopg.connect(URL_TEST) as conexion:
+                    conexion.execute("DELETE FROM reservas")
+                if reserva:
+                    self._reserva(*reserva)
+                self.assertEqual(self._situacion(), esperada)
+
+    def test_situacion_con_salida_y_llegada_el_mismo_dia(self):
+        hoy = hotel_sql.ahora().date()
+        self._reserva(hoy - timedelta(days=2), hoy, "en_estadia", "sale")
+        self._reserva(hoy, hoy + timedelta(days=2), "confirmada", "llega")
+        self.assertEqual(self._situacion(), "sale_hoy")
+        with psycopg.connect(URL_TEST) as conexion:
+            conexion.execute("UPDATE reservas SET estado = 'finalizada' WHERE id = 'RSV-SIT-sale'")
+        self.assertEqual(self._situacion(), "llega_hoy")
+
+    def test_situacion_ocupada_aunque_falte_la_reserva(self):
+        with psycopg.connect(URL_TEST) as conexion:
+            conexion.execute("UPDATE habitaciones SET estado_operativo = 'ocupada' WHERE id = 'HAB-INV-1'")
+        self.assertEqual(self._situacion(), "ocupada")
+        self.assertEqual(self._situacion("HAB-INV-2"), "libre")
+
+    def test_situacion_usa_la_fecha_de_chile(self):
+        """El servidor puede ir adelantado respecto de Chile: manda el reloj del hotel."""
+        manana = hotel_sql.ahora() + timedelta(days=1)
+        self._reserva(manana.date(), manana.date() + timedelta(days=2))
+        self.assertEqual(self._situacion(), "libre")
+        with mock.patch.object(hotel_sql, "ahora", return_value=manana):
+            self.assertEqual(self._situacion(), "llega_hoy")
 
     def test_cualquier_rol_lectura_mantenimiento_solo_admin(self):
         cliente = self._login()

@@ -34,7 +34,10 @@ Consume y solo consume [spec-api-v1.md](spec-api-v1.md) en el origen
    toda la fila abre la ficha, «Retirar de operación» reemplaza al
    mantenimiento (con fecha de vuelta opcional, en la ficha), y en la lista
    solo queda «Completar limpieza» en las habitaciones que la tienen
-   pendiente (sin selección de fila ni barra contextual).
+   pendiente (sin selección de fila ni barra contextual). Desde 2026-12-25 la
+   columna Estado muestra la situación de hoy («Libre», «Llega hoy», «Llegada
+   atrasada», «Ocupada», «Sale hoy»; los retiros mandan) y el alta se hace solo
+   en `/hotel/configuracion?seccion=tipos`.
 2. `/hotel/oferta` — consulta de disponibilidad con tarifa y vencimiento.
 3. `/hotel/reserva` («Nueva reserva» en el menú) — confirmación con clave de
    idempotencia estable (ver «Idempotencia en el cliente»). Desde 2026-12-21
@@ -59,8 +62,7 @@ Consume y solo consume [spec-api-v1.md](spec-api-v1.md) en el origen
     (2026-11-03).
 12. `/hotel/habitaciones/[id]` — ficha de la habitación: datos en solo lectura
     (sin formulario de edición desde 2026-12-20), tarifa nueva, retiro con o sin fecha de vuelta/reincorporación (administrador),
-    historial de tarifas, reservas, tareas y auditoría (2026-11-03). El alta en
-    `/hotel/habitaciones` envía `If-None-Match: *`.
+    historial de tarifas, reservas, tareas y auditoría (2026-11-03).
 13. `/hotel/reservas/[id]` — detalle de la reserva con su cuenta; la búsqueda
     de `/hotel/reservas` suma periodo y habitación (2026-11-03).
 14. `/hotel/solicitudes` — bandeja de solicitudes públicas con conversión a

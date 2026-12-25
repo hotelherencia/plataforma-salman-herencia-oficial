@@ -156,14 +156,10 @@ try {
   })
 
   // ===== MAN: mantenedor de habitaciones =====
-  await caso('MAN-01', '/hotel/habitaciones', 'alta duplicada no sobrescribe (If-None-Match)', 'administrador', 'alerta «ya existe»; tipo y capacidad intactos', async () => {
-    await ir(admin, '/hotel/habitaciones')
-    await admin.getByRole('textbox', { name: 'Habitación' }).first().fill(HAB_M)
-    await admin.getByRole('textbox', { name: 'Tipo' }).fill('suite')
-    await admin.getByRole('button', { name: 'Dar de alta' }).click()
-    await admin.waitForTimeout(1500)
-    const a = await alerta(admin)
-    esperar(a && a.includes('ya existe'), `alerta: ${a}`)
+  await caso('MAN-01', 'PUT /hotel/habitaciones/{id}', 'alta duplicada no sobrescribe (If-None-Match)', 'administrador', '409 «ya existe»; tipo y capacidad intactos', async () => {
+    const alta = await api('PUT', `/hotel/habitaciones/${HAB_M}`, { cookie: cAdmin, clave: K('man-01-dup'), cuerpo: { tipo: 'suite', capacidad: 3 }, cabeceras: { 'If-None-Match': '*' } })
+    const a = alta.datos.detail
+    esperar(alta.estado === 409 && String(a).includes('ya existe'), `${alta.estado} ${JSON.stringify(alta.datos)}`)
     const ficha = await api('GET', `/hotel/habitaciones/${HAB_M}`, { cookie: cAdmin })
     esperar(ficha.datos.tipo === 'doble' && ficha.datos.capacidad === 2, JSON.stringify(ficha.datos).slice(0, 120))
     return a
