@@ -199,6 +199,14 @@ D-AUD-01 si otro rol debe verla).
   `motivo_fuera_de_servicio` y `tarifa_vigente_hoy_clp` (null si hoy no hay
   tarifa; `tarifa_noche_clp` se conserva como «última configurada» por
   compatibilidad).
+- `GET /hotel/habitaciones` suma `situacion` (HECHO, 2026-12-25): qué pasa hoy
+  con la unidad según sus reservas, en hora de Chile. `ocupada` y `sale_hoy`
+  (en estadía; la segunda si `fin` es hoy), `llega_hoy` (confirmada con
+  `inicio` hoy), `llegada_atrasada` (confirmada que empezó antes de hoy y aún
+  ocupa esta noche) o `libre`. Con salida y llegada el mismo día es `sale_hoy`
+  hasta cerrar la salida. Motivo: `estado_operativo` dice `disponible` hasta el
+  check-in aunque la unidad esté reservada para hoy. No cambia la oferta ni el
+  cupo.
 - `GET /hotel/habitaciones` y `GET /hotel/habitaciones/{id}` incluyen
   `camas`, `bano` y `equipamiento` (`null` = sin registrar; requisito 4.1,
   #530). Desde 2026-12-20 la pantalla de la ficha no los muestra ni los

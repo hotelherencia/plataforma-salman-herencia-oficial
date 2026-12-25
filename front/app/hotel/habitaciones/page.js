@@ -1,25 +1,22 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { api, alRechazar, camposFaltantes, mensajeDeError, MarcoHotel, SalidaJson, Campo, useClaveOperacion, useSesion } from '../../../lib/api'
+import { api, alRechazar, mensajeDeError, MarcoHotel, SalidaJson, useClaveOperacion, useSesion } from '../../../lib/api'
 import { LimpiarMensajes } from '../_componentes/limpiar-mensajes'
 import { InventarioHabitaciones, InventarioVacio } from '../_componentes/inventario-habitaciones'
 import { esAdminHotel, gestionaRecepcion } from '../../../lib/roles'
 
 /**
- * Inventario y alta de habitaciones (spec-hotel-operacion-v1 §2). El alta
- * envía `If-None-Match: *`: si el id ya existe la API responde 409 y nada se
- * sobrescribe. Retirar o reincorporar se hace en la ficha de cada habitación
- * (/hotel/habitaciones/[id]). Los precios se definen
- * solo en «Tipos, habitaciones y precios» (/hotel/tipos, entrega 1A.2).
+ * Estado de las habitaciones hoy (spec-hotel-operacion-v1 §2). Retirar o
+ * reincorporar se hace en la ficha de cada habitación (/hotel/habitaciones/[id]).
+ * Los precios (entrega 1A.2) y el alta de habitaciones (2026-12-25) están solo en
+ * «Tipos, habitaciones y precios» (/hotel/tipos).
  */
 export default function Habitaciones() {
   const sesion = useSesion()
   const [habitaciones, setHabitaciones] = useState(null)
-  const [alta, setAlta] = useState({ habitacion_id: '', tipo: 'doble', capacidad: 2 })
   const [salida, setSalida] = useState(null)
   const [error, setError] = useState('')
-  const [claveAlta, renovarClaveAlta] = useClaveOperacion()
   const [claveLimpieza, renovarClaveLimpieza] = useClaveOperacion()
 
   const rol = sesion.fase === 'ok' ? sesion.usuario.rol : null
@@ -38,33 +35,6 @@ export default function Habitaciones() {
   useEffect(() => {
     if (sesion.fase === 'ok') cargarInventario()
   }, [sesion.fase, cargarInventario])
-
-  async function darDeAlta(e) {
-    e.preventDefault()
-    setError('')
-    setSalida(null)
-    const falta = camposFaltantes([[alta.habitacion_id, 'Habitación'], [alta.tipo, 'Tipo']])
-    if (falta) return setError(falta)
-    try {
-      const r = await api(`/hotel/habitaciones/${encodeURIComponent(alta.habitacion_id.trim())}`, {
-        metodo: 'PUT',
-        cuerpo: { tipo: alta.tipo, capacidad: Number(alta.capacidad) },
-        claveIdempotencia: claveAlta,
-        cabeceras: { 'If-None-Match': '*' },
-      })
-      if (r.estado >= 400) {
-        setError(mensajeDeError(r.datos, r.estado))
-        alRechazar(r.estado, renovarClaveAlta)
-      }
-      else {
-        setSalida(r.datos)
-        renovarClaveAlta()
-        cargarInventario()
-      }
-    } catch {
-      setError('No se pudo conectar con el servidor. Intenta nuevamente en unos minutos.')
-    }
-  }
 
   async function accionInventario(ruta, cuerpo, clave, renovar) {
     setError('')
@@ -92,7 +62,7 @@ export default function Habitaciones() {
         <h2>Inventario de habitaciones</h2>
         <p className="nota-clave">
           Haz clic en una habitación para abrir su <strong>ficha</strong>: precio, reservas e historial
-          {esAdmin ? '; también permite retirarla de operación' : ''}. Los precios se cambian en{' '}
+          {esAdmin ? '; también permite retirarla de operación' : ''}. {esAdmin ? 'Los precios se cambian y las habitaciones se agregan' : 'Los precios se cambian'} en{' '}
           <a href="/hotel/tipos">Tipos, habitaciones y precios</a>.
         </p>
         {habitaciones === null ? (
@@ -115,24 +85,6 @@ export default function Habitaciones() {
           </p>
         )}
       </section>
-
-      {esAdmin && (
-        <section className="tarjeta">
-          <h2>Nueva habitación</h2>
-          <p className="nota-clave">
-            Solo crea: si el identificador ya existe se rechaza sin tocar la habitación. Nace disponible y limpia, y
-            cotiza con el precio base de su tipo (o queda sin precio si el tipo no lo tiene). Para crear varias de una
-            vez, usa <a href="/hotel/tipos">Tipos, habitaciones y precios</a>.
-          </p>
-          <form className="formulario" onSubmit={darDeAlta}>
-            <Campo etiqueta="Habitación" value={alta.habitacion_id} placeholder="p. ej. HAB-201" onChange={(e) => setAlta({ ...alta, habitacion_id: e.target.value })} />
-            <Campo etiqueta="Tipo" value={alta.tipo} onChange={(e) => setAlta({ ...alta, tipo: e.target.value })} />
-            <Campo etiqueta="Capacidad" type="number" min="1" max="30" value={alta.capacidad} onChange={(e) => setAlta({ ...alta, capacidad: e.target.value })} />
-            <button type="submit" className="boton-primario">Dar de alta</button>
-          </form>
-          <span className="nota-clave nota-idempotencia" aria-hidden="true"><code>{claveAlta}</code></span>
-        </section>
-      )}
 
       {error && <p role="alert" className="alerta">{error}</p>}
       <SalidaJson datos={salida} />

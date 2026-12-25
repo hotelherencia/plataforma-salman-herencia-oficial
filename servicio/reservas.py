@@ -281,16 +281,39 @@ def _completar_precio_hoy(conexion: psycopg.Connection, habitaciones: list[dict]
     return habitaciones
 
 
+def _situaciones(conexion: psycopg.Connection, hoy: date) -> dict[str, str]:
+    """Qué pasa hoy en cada habitación con una reserva vigente (2026-12-25). Las que no aparecen están
+    libres. Alojado manda sobre reservado: con salida y llegada el mismo día es `sale_hoy` hasta cerrar la
+    salida. `llegada_atrasada` = debió llegar antes de hoy y su reserva aún ocupa esta noche."""
+    return dict(conexion.execute(
+        "SELECT DISTINCT ON (habitacion_id) habitacion_id, CASE "
+        "WHEN estado = 'en_estadia' AND fin = %(hoy)s THEN 'sale_hoy' "
+        "WHEN estado = 'en_estadia' THEN 'ocupada' "
+        "WHEN inicio = %(hoy)s THEN 'llega_hoy' "
+        "ELSE 'llegada_atrasada' END "
+        "FROM reservas WHERE estado = 'en_estadia' "
+        "OR (estado = 'confirmada' AND inicio <= %(hoy)s AND fin > %(hoy)s) "
+        "ORDER BY habitacion_id, (estado = 'en_estadia') DESC, inicio",
+        {"hoy": hoy},
+    ).fetchall())
+
+
 def listar_habitaciones(conexion: psycopg.Connection, hoy: date | None = None) -> list[dict]:
     """Inventario operativo de las unidades (GET /hotel/habitaciones,
     spec-api-v1 «Operación de la habitación»): estado operativo, preparación,
     mantenimiento y tareas pendientes, con la última tarifa configurada como
-    referencia (`tarifa_noche_clp`) y la vigente hoy. Solo lectura."""
-    hoy = hoy or date.today()
+    referencia (`tarifa_noche_clp`), la vigente hoy y la `situacion` de hoy
+    según las reservas. Solo lectura."""
+    hoy = hoy or hotel_sql.ahora().date()
     filas = conexion.execute(
         f"SELECT {_COLUMNAS_HABITACION} FROM habitaciones h ORDER BY h.id"
     ).fetchall()
-    return _completar_precio_hoy(conexion, [_habitacion_a_dict(f) for f in filas], hoy)
+    habitaciones = [_habitacion_a_dict(f) for f in filas]
+    situaciones = _situaciones(conexion, hoy)
+    for h in habitaciones:
+        sin_reserva = "ocupada" if h["estado_operativo"] == "ocupada" else "libre"
+        h["situacion"] = situaciones.get(h["habitacion_id"], sin_reserva)
+    return _completar_precio_hoy(conexion, habitaciones, hoy)
 
 
 def excepciones_de_habitacion(
