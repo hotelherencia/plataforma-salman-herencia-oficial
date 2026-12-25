@@ -222,7 +222,7 @@ def detalle_reserva(conexion: psycopg.Connection, hotel, empresa_id: str, reserv
         "SELECT r.id, r.habitacion_id, h.tipo, r.inicio, r.fin, r.huesped_nombre, r.huesped_documento, r.estado, "
         "r.tarifa_noche_aceptada_clp, r.creado_en, r.personas, r.total_aceptado_clp, r.canal, r.adultos, r.ninos, "
         "r.grupo_id, r.titular_aloja, r.convenio_id, c.nombre, r.cliente_id, r.tarifa_lista_clp, "
-        "r.diferencia_convenio_clp, r.es_huesped_provisorio, h.capacidad "
+        "r.diferencia_convenio_clp, r.es_huesped_provisorio, h.capacidad, r.monto_agencia_clp, r.total_lista_clp "
         "FROM reservas r JOIN habitaciones h ON h.id = r.habitacion_id "
         "LEFT JOIN convenios_tarifarios c ON c.id = r.convenio_id "
         "WHERE r.id = %s",
@@ -257,6 +257,9 @@ def detalle_reserva(conexion: psycopg.Connection, hotel, empresa_id: str, reserv
         "tarifa_lista_clp": r[20],
         "diferencia_convenio_clp": r[21],
         "es_huesped_provisorio": bool(r[22]) if r[22] is not None else False,
+        # Agencia externa: lo que cobró el sitio y lo que habría costado con la tarifa del hotel (si no, null).
+        "monto_agencia_clp": r[24],
+        "total_lista_clp": r[25],
         "creada_en": r[9].isoformat(),
         # Entrega 1A: total y precio congelado por noche (null/vacío en
         # reservas anteriores a la migración 0021).

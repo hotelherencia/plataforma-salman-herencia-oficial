@@ -435,12 +435,15 @@ def atencion(conexion, hoy: date, reposicion: dict | None = None) -> dict:
         {"id": i["producto_id"], "nombre": i["nombre"], "nivel": i["nivel"], "enlace": "/hotel/productos"}
         for i in (reposicion or {}).get("items", []) if i.get("nivel") != "ok"
     ][:50]
+    from . import correo_huesped
+
     grupos = {
         "llegadas_atrasadas": reservas("estado = 'confirmada' AND inicio < %s"),
         "salidas_atrasadas": reservas("estado = 'en_estadia' AND fin < %s"),
         "limpiezas_por_verificar": por_verificar,
         "incidencias_abiertas": incidencias,
         "productos_bajo_minimo": bajo_stock,
+        "correos_sin_enviar": correo_huesped.sin_enviar(conexion),
     }
     return {
         "total": sum(len(v) for v in grupos.values()),

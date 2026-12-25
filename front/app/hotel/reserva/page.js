@@ -8,6 +8,9 @@ import Subnav from '../_componentes/subnav'
 import { CampoDocumento, SelectorUnidad } from '../_componentes/campos-recepcion'
 import { validarDocumento } from '../../../lib/documento'
 import { contactoParaEnviar, contactoRequerido, errorContacto } from '../../../lib/contacto'
+import {
+  alCambiarCanal, AYUDA_MONTO_AGENCIA, esAgencia, ETIQUETA_MONTO_AGENCIA, montoAgenciaParaEnviar, montoAgenciaRequerido,
+} from '../../../lib/agencia'
 import { SUBNAV_RESERVAS } from '../../../lib/menu-hotel'
 
 function filaHabitacion(inicio = '', fin = '', titularAloja = false) {
@@ -18,6 +21,7 @@ function filaHabitacion(inicio = '', fin = '', titularAloja = false) {
     fin,
     adultos: '1',
     ninos: '0',
+    monto_agencia: '',
     titular_aloja: titularAloja,
   }
 }
@@ -31,6 +35,15 @@ function CamposContacto({ campos, alCambiar }) {
       <Campo etiqueta="Correo" type="email" inputMode="email" autoComplete="email" aria-describedby="nota-contacto" value={campos.correo} onChange={(e) => alCambiar({ correo: e.target.value })} />
       <Campo etiqueta="Teléfono / WhatsApp" type="tel" inputMode="tel" autoComplete="tel" aria-describedby="nota-contacto" value={campos.telefono} onChange={(e) => alCambiar({ telefono: e.target.value })} />
     </>
+  )
+}
+
+/** Total que cobró Booking, Airbnb u otro sitio: solo aparece con el canal «Agencia externa». */
+function CampoMontoAgencia({ canal, valor, alCambiar }) {
+  if (!esAgencia(canal)) return null
+  return (
+    <Campo etiqueta={ETIQUETA_MONTO_AGENCIA} type="number" min="1" step="1" value={valor}
+      ayuda={AYUDA_MONTO_AGENCIA} onChange={(e) => alCambiar(e.target.value)} />
   )
 }
 
@@ -51,6 +64,7 @@ export default function Reserva() {
     correo: '',
     telefono: '',
     canal: 'recepcion',
+    monto_agencia: '',
     notas_grupo: '',
     upgrade_a_single: false,
     convenio_id: '',
@@ -114,7 +128,7 @@ export default function Reserva() {
     e.preventDefault()
     setError('')
     setSalida(null)
-    const falta = camposFaltantes([[campos.inicio, 'Llegada'], [campos.fin, 'Salida'], [campos.habitacion_id, 'Habitación'], [campos.nombre, campos.es_huesped_provisorio ? 'Empresa o institución provisoria' : 'Nombre del huésped'], ...contactoRequerido(campos)])
+    const falta = camposFaltantes([[campos.inicio, 'Llegada'], [campos.fin, 'Salida'], [campos.habitacion_id, 'Habitación'], [campos.nombre, campos.es_huesped_provisorio ? 'Empresa o institución provisoria' : 'Nombre del huésped'], ...contactoRequerido(campos), ...montoAgenciaRequerido(campos.canal, campos.monto_agencia)])
     if (falta) { setError(falta); return }
     // #367: el documento es obligatorio salvo reserva provisoria de empresa/institución (SPEC-PROV-01).
     let doc = { ok: true, valor: null }
@@ -139,6 +153,7 @@ export default function Reserva() {
           fin: campos.fin,
           personas: Number(campos.personas) || undefined,
           canal: campos.canal || 'recepcion',
+          ...montoAgenciaParaEnviar(campos.canal, campos.monto_agencia),
           huesped: cuerpoHuesped,
           ...(campos.convenio_id ? { convenio_id: campos.convenio_id } : {}),
           ...(campos.es_huesped_provisorio ? { es_huesped_provisorio: true } : {}),
@@ -178,6 +193,8 @@ export default function Reserva() {
         setError(`Completa Llegada, Salida y habitación en la fila ${i + 1}.`)
         return
       }
+      const faltaMonto = camposFaltantes(montoAgenciaRequerido(campos.canal, h.monto_agencia))
+      if (faltaMonto) { setError(`Habitación ${i + 1}: ${faltaMonto}`); return }
     }
     try {
       const r = await api('/hotel/grupos', {
@@ -200,6 +217,7 @@ export default function Reserva() {
             adultos: Math.max(1, Number(h.adultos) || 1),
             ninos: Math.max(0, Number(h.ninos) || 0),
             titular_aloja: Boolean(h.titular_aloja),
+            ...montoAgenciaParaEnviar(campos.canal, h.monto_agencia),
             ...(campos.hora_llegada ? { hora_llegada: campos.hora_llegada } : {}),
             ...(campos.hora_salida ? { hora_salida: campos.hora_salida } : {}),
           })),
@@ -255,7 +273,7 @@ export default function Reserva() {
               incluir={campos.habitacion_id || undefined}
               alCambiar={(id) => setCampos((c) => ({ ...c, habitacion_id: id }))}
             />
-            {Number(campos.personas) === 1 && !campos.convenio_id && (
+            {Number(campos.personas) === 1 && !campos.convenio_id && !esAgencia(campos.canal) && (
               <label className="campo-check">
                 <input
                   type="checkbox"
@@ -268,6 +286,7 @@ export default function Reserva() {
             <CampoSelect
               etiqueta="Convenio / institución (opcional)"
               value={campos.convenio_id}
+              disabled={esAgencia(campos.canal)}
               onChange={(e) => setCampos({ ...campos, convenio_id: e.target.value, upgrade_a_single: e.target.value ? false : campos.upgrade_a_single })}
             >
               <option value="">Sin convenio (tarifa lista)</option>
@@ -321,7 +340,7 @@ export default function Reserva() {
             <Campo etiqueta="Hora de salida" type="time" value={campos.hora_salida} onChange={(e) => setCampos({ ...campos, hora_salida: e.target.value })} />
             <Campo etiqueta={campos.es_huesped_provisorio ? 'Empresa o institución provisoria' : 'Huésped'} value={campos.nombre} onChange={(e) => setCampos({ ...campos, nombre: e.target.value })} />
             <CamposContacto campos={campos} alCambiar={(cambio) => setCampos((c) => ({ ...c, ...cambio }))} />
-            <CampoSelect etiqueta="Canal de origen" value={campos.canal} onChange={(e) => setCampos({ ...campos, canal: e.target.value })}>
+            <CampoSelect etiqueta="Canal de origen" value={campos.canal} onChange={(e) => setCampos(alCambiarCanal(campos, e.target.value))}>
               <option value="recepcion">Recepción (presencial)</option>
               <option value="telefono">Teléfono</option>
               <option value="whatsapp">WhatsApp</option>
@@ -330,6 +349,7 @@ export default function Reserva() {
               <option value="ota">Agencia externa (OTA)</option>
               <option value="otro">Otro</option>
             </CampoSelect>
+            <CampoMontoAgencia canal={campos.canal} valor={campos.monto_agencia} alCambiar={(v) => setCampos((c) => ({ ...c, monto_agencia: v }))} />
             <CampoDocumento
               tipo={campos.documento_tipo}
               numero={campos.documento}
@@ -348,6 +368,7 @@ export default function Reserva() {
             <CampoSelect
               etiqueta="Convenio / institución (opcional)"
               value={campos.convenio_id}
+              disabled={esAgencia(campos.canal)}
               onChange={(e) => setCampos({ ...campos, convenio_id: e.target.value })}
             >
               <option value="">Sin convenio (tarifa lista)</option>
@@ -372,7 +393,7 @@ export default function Reserva() {
               numero={campos.documento}
               alCambiar={({ tipo, numero }) => setCampos((c) => ({ ...c, documento_tipo: tipo, documento: numero }))}
             />
-            <CampoSelect etiqueta="Canal de origen" value={campos.canal} onChange={(e) => setCampos({ ...campos, canal: e.target.value })}>
+            <CampoSelect etiqueta="Canal de origen" value={campos.canal} onChange={(e) => setCampos(alCambiarCanal(campos, e.target.value))}>
               <option value="recepcion">Recepción (presencial)</option>
               <option value="telefono">Teléfono</option>
               <option value="whatsapp">WhatsApp</option>
@@ -407,6 +428,7 @@ export default function Reserva() {
                     valor={fila.habitacion_id}
                     alCambiar={(id) => actualizarFila(idx, { habitacion_id: id })}
                   />
+                  <CampoMontoAgencia canal={campos.canal} valor={fila.monto_agencia} alCambiar={(v) => actualizarFila(idx, { monto_agencia: v })} />
                   <label className="campo-check">
                     <input
                       type="checkbox"

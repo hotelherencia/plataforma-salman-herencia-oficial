@@ -7,11 +7,14 @@ tabla `ajustes` reemplaza al defecto. Hoy:
   normalizado) puede tener como máximo `max_solicitudes` solicitudes
   recibidas o convertidas en los últimos `dias` días. Decisión del
   propietario (opción C de #348). Valor inicial: 3 en 7 días, activo.
+- `correo_huesped` (2026-12-25): correos que la plataforma envía sola al
+  huésped (`servicio/correo_huesped.py`). Nacen apagados.
 """
 from __future__ import annotations
 
 import copy
 import json
+from datetime import datetime, timezone
 
 import psycopg
 
@@ -52,6 +55,16 @@ def _validar_revision(valor: dict) -> dict:
             raise AjusteInvalido(f"{campo} debe ser verdadero o falso")
     return {"activo": actual["activo"], "registrar_buzon": actual["registrar_buzon"],
             "intervalo_minutos": _entero(actual["intervalo_minutos"], "intervalo_minutos", 5, 1440)}
+
+
+def _validar_correo_huesped(valor: dict) -> dict:
+    if not isinstance(valor, dict) or set(valor) - {"confirmacion", "recordatorio"}:
+        raise AjusteInvalido("campos permitidos: confirmacion, recordatorio")
+    actual = {"confirmacion": False, "recordatorio": False, **valor}
+    for campo, encendido in actual.items():
+        if not isinstance(encendido, bool):
+            raise AjusteInvalido(f"{campo} debe ser verdadero o falso")
+    return actual
 
 
 MEDIOS_CAJA = ("efectivo", "debito", "credito", "transferencia")
@@ -111,6 +124,9 @@ DEFECTOS: dict[str, dict] = {
     # #355: revisión de enviados cada 15 minutos; la nota registra el buzón,
     # no la persona (decisión del propietario 2026-11-18).
     "revision_correo": {"activo": True, "intervalo_minutos": 15, "registrar_buzon": True},
+    # Correos automáticos al huésped: apagados hasta que la administración los
+    # encienda. `confirmacion_desde` lo pone el servidor al encender.
+    "correo_huesped": {"confirmacion": False, "recordatorio": False, "confirmacion_desde": None},
     # Fase 1 contable (2026-11-19): valores iniciales, no reglas fijas. La
     # comisión y los días de abono de cada medio salen del contrato con el
     # adquirente (Transbank u otro): la administración los completa.
@@ -131,7 +147,7 @@ DEFECTOS: dict[str, dict] = {
     },
 }
 _VALIDADORES = {"tope_solicitudes_cliente": _validar_tope, "revision_correo": _validar_revision,
-                "caja": _validar_caja}
+                "correo_huesped": _validar_correo_huesped, "caja": _validar_caja}
 
 
 def leer(conexion: psycopg.Connection, empresa_id: str, clave: str) -> dict:
@@ -149,6 +165,11 @@ def guardar(conexion: psycopg.Connection, empresa_id: str, clave: str, valor: di
     if clave not in DEFECTOS:
         raise AjusteInvalido(f"ajuste desconocido: {clave}")
     limpio = _VALIDADORES[clave](valor)
+    if clave == "correo_huesped":
+        # Solo se confirma lo reservado desde que se encendió: no se escribe a quienes ya habían reservado.
+        previo = leer(conexion, empresa_id, clave)
+        limpio["confirmacion_desde"] = None if not limpio["confirmacion"] else (
+            (previo["confirmacion"] and previo["confirmacion_desde"]) or datetime.now(timezone.utc).isoformat())
     conexion.execute(
         "INSERT INTO ajustes (empresa_id, clave, valor, actualizado_por) VALUES (%s, %s, %s, %s) "
         "ON CONFLICT (empresa_id, clave) DO UPDATE SET valor = EXCLUDED.valor, "

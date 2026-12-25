@@ -160,6 +160,28 @@ class CargaAperturaOperativaTest(unittest.TestCase):
                 self.assertIn("prohibida", errs)
                 self.assertIn("anticipo_medio", errs)
 
+    def test_reserva_de_agencia_se_carga_con_el_monto_del_sitio(self):
+        encabezado = ("codigo_externo,habitacion_id,llegada,salida,adultos,ninos,canal,titular_nombre,documento_tipo,"
+                      "documento,anticipo_clp,anticipo_medio,fecha_anticipo,comprobante,monto_agencia_clp\n")
+
+        def cargar(canal, monto, aplicar=False):
+            with tempfile.TemporaryDirectory() as carpeta, psycopg.connect(URL_TEST) as c:
+                ruta = Path(carpeta) / "reservas.csv"
+                ruta.write_text(f"{encabezado}RSV-AG-1,HAB-01,2027-01-02,2027-01-05,2,0,{canal},Titular Ejemplo,"
+                                f"rut,11.111.111-1,0,,,,{monto}\n", encoding="utf-8")
+                acta = carga_apertura.ejecutar_apertura(
+                    c, EMPRESA, reservas_csv=ruta, aplicar=aplicar,
+                    nucleo=self.app_dom.nucleo, hotel=self.app_dom.hotel)
+                c.commit()
+                return acta
+
+        self.assertFalse(cargar("ota", "")["aprobado"])
+        self.assertFalse(cargar("directo", "150000")["aprobado"])
+        self.assertTrue(cargar("ota", "150000", aplicar=True)["aprobado"])
+        with psycopg.connect(URL_TEST) as c:
+            self.assertEqual(c.execute("SELECT total_aceptado_clp, monto_agencia_clp FROM reservas").fetchall(),
+                             [(150000, 150000)])
+
     def test_cli_dry_run_genera_acta_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             acta_path = Path(tmp) / "acta.json"

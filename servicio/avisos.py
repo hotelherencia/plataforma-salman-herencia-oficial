@@ -695,7 +695,7 @@ class Despachador:
         return {"ok": False, "detalle": detalle_legible(fila[0]) or "No se pudo enviar."}
 
     def ciclo(self) -> None:
-        """Una vuelta del hilo: resumen diario (si corresponde) y despacho."""
+        """Una vuelta del hilo: resumen diario (si corresponde), despacho y correos al huésped."""
         if self.resumen_diario and self.empresa_id and self.database_url:
             try:
                 with psycopg.connect(self.database_url) as conexion:
@@ -705,6 +705,13 @@ class Despachador:
             except Exception:  # noqa: BLE001
                 _log.exception("resumen_diario_error")
         self.despachar_seguro()
+        if self.usar_buzones and self.empresa_id and self.database_url:
+            from . import correo_huesped
+
+            try:
+                correo_huesped.procesar(self.database_url, self.empresa_id)
+            except Exception:  # noqa: BLE001
+                _log.exception("correo_huesped_error")
 
     def despachar_seguro(self) -> None:
         try:

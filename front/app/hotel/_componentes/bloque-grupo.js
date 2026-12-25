@@ -2,7 +2,10 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { api, clp, mensajeDeError, Campo } from '../../../lib/api'
+import { api, camposFaltantes, clp, mensajeDeError, Campo } from '../../../lib/api'
+import {
+  AYUDA_MONTO_AGENCIA, esAgencia, ETIQUETA_MONTO_AGENCIA, montoAgenciaParaEnviar, montoAgenciaRequerido,
+} from '../../../lib/agencia'
 import { SelectorUnidad } from './campos-recepcion'
 import { fechaATexto, plural } from '../../../lib/formato'
 import { useMensajes } from '../../_componentes/centro-mensajes'
@@ -41,6 +44,7 @@ export default function BloqueGrupo({
     adultos: '1',
     ninos: '0',
     habitacion_id: '',
+    monto_agencia: '',
     titular_aloja: false,
   })
 
@@ -78,6 +82,8 @@ export default function BloqueGrupo({
       setError('Indica Llegada, Salida y habitación para agregar al grupo.')
       return
     }
+    const faltaMonto = camposFaltantes(montoAgenciaRequerido(grupo?.canal, nueva.monto_agencia))
+    if (faltaMonto) { setError(faltaMonto); return }
     setEnviando(true)
     try {
       const r = await api(`/hotel/grupos/${encodeURIComponent(grupoId)}/reservas`, {
@@ -90,6 +96,7 @@ export default function BloqueGrupo({
           adultos: Math.max(1, Number(nueva.adultos) || 1),
           ninos: Math.max(0, Number(nueva.ninos) || 0),
           titular_aloja: Boolean(nueva.titular_aloja),
+          ...montoAgenciaParaEnviar(grupo?.canal, nueva.monto_agencia),
         },
       })
       if (r.estado >= 400) {
@@ -98,7 +105,7 @@ export default function BloqueGrupo({
         setGrupo(r.datos.grupo)
         setAviso(`Habitación agregada al grupo (${r.datos.reserva_id}).`)
         setMostrandoAgregar(false)
-        setNueva((prev) => ({ ...prev, habitacion_id: '' }))
+        setNueva((prev) => ({ ...prev, habitacion_id: '', monto_agencia: '' }))
         setVersion((v) => v + 1)
         if (alCambiar) alCambiar()
       }
@@ -227,6 +234,10 @@ export default function BloqueGrupo({
             valor={nueva.habitacion_id}
             alCambiar={(id) => setNueva((prev) => ({ ...prev, habitacion_id: id }))}
           />
+          {esAgencia(grupo.canal) && (
+            <Campo etiqueta={ETIQUETA_MONTO_AGENCIA} type="number" min="1" step="1" value={nueva.monto_agencia}
+              ayuda={AYUDA_MONTO_AGENCIA} onChange={(e) => setNueva({ ...nueva, monto_agencia: e.target.value })} />
+          )}
           <label className="campo-check">
             <input
               type="checkbox"

@@ -54,6 +54,8 @@ TABLAS_DEPURAR: tuple[str, ...] = (
     "reserva_noches",
     "reasignaciones",
     "observaciones_habitacion",
+    "mensajes_huesped_envios",
+    "correos_automaticos",
     "reservas",
     "reservas_grupo",
     "huespedes",
