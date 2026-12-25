@@ -16,9 +16,10 @@ import time
 import unicodedata
 from datetime import datetime, timezone
 
-from . import agente, politicas
+from . import agente, politicas, privacidad
 
 MAX_PREGUNTA = 350
+_RE_RUTA = re.compile(r"(/[A-Za-z0-9_-]{1,40}){1,5}")
 MAX_TOKENS = 300
 TTL_CACHE_SEG = 15 * 60
 MAX_CACHE = 500
@@ -267,10 +268,12 @@ def contexto_operativo_interno(conexion, empresa_id: str) -> str:
     try:
         with conexion.transaction():
             incs = conexion.execute(
-                "SELECT habitacion_id, gravedad, left(descripcion, 90) FROM incidencias WHERE estado = 'abierta' ORDER BY creada_en DESC LIMIT 5"
+                "SELECT COALESCE(habitacion_id, 'área común'), gravedad FROM incidencias WHERE estado = 'abierta' ORDER BY creada_en DESC LIMIT 5"
             ).fetchall()
             if incs:
-                resumen_inc = "; ".join(f"{r[0]} [{r[1]}]: {r[2]}" for r in incs)
+                # Sin la descripción: es texto libre del personal, puede nombrar a un huésped (un nombre no
+                # se detecta con patrones) o traer instrucciones para el modelo.
+                resumen_inc = "; ".join(f"{r[0]} [{r[1]}]" for r in incs)
                 lineas.append(f"- Detalle incidencias abiertas: {resumen_inc}.")
     except Exception:
         pass
@@ -285,7 +288,7 @@ def contexto_operativo_interno(conexion, empresa_id: str) -> str:
     except Exception:
         pass
 
-    return "\n".join(lineas)
+    return privacidad.sanear("\n".join(lineas))
 
 
 def responder_publico(conexion, empresa_id: str, pregunta: str, modelo, cache: CacheRespuestas,
@@ -322,16 +325,16 @@ def responder_interno(
     ruta: str | None = None,
     historial: list[dict] | None = None,
 ) -> dict:
-    pregunta = agente.redactar((pregunta or "").strip())  # lo que el personal pegue no sale con datos personales
+    pregunta = privacidad.sanear((pregunta or "").strip())  # lo que el personal pegue no sale con datos personales
     vista = politicas.vista_publica(politicas.de(conexion, empresa_id))
     bloques = [GUIA_SISTEMA, contexto_publico(vista, tarifas), contexto_operativo_interno(conexion, empresa_id)]
     if ruta and ruta in RUTA_AYUDA:
         bloques.append(f"PANTALLA ACTUAL ({ruta}): {RUTA_AYUDA[ruta]}")
-    elif ruta:
+    elif ruta and _RE_RUTA.fullmatch(ruta):  # la envía el navegador: solo una ruta, nunca texto libre
         bloques.append(f"PANTALLA ACTUAL: {ruta}")
     if historial:
         ultimos = [
-            f"{'Personal' if t.get('rol') == 'usuario' else 'HerencIA'}: {agente.redactar(str(t.get('texto') or ''))}"
+            f"{'Personal' if t.get('rol') == 'usuario' else 'HerencIA'}: {privacidad.sanear(str(t.get('texto') or ''))}"
             for t in historial[-4:]
         ]
         if ultimos:

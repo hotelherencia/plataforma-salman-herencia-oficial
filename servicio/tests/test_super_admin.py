@@ -181,18 +181,73 @@ class CuentasHttpTest(unittest.TestCase):
         self.assertEqual(self.c["ah2"].post(f"/usuarios/cambios-rol/{r.json()['cambio_id']}/aprobacion").status_code, 403)
         self.assertEqual(self.c["ah"].post(f"/usuarios/cambios-rol/{r.json()['cambio_id']}/aprobacion").status_code, 200)
 
-    def test_sin_ningun_aprobador_el_primer_cambio_se_aplica_y_queda_marcado(self):
+    def _sin_aprobadores(self, *, historicos: bool):
+        """Deja la empresa sin aprobadores activos; sin `historicos`, como si nunca los hubiera tenido."""
         with psycopg.connect(URL_TEST) as c:
-            ids = [f[0] for f in c.execute("UPDATE usuarios SET activo = false WHERE rol IN ('admin_hotel', 'administrador') "
-                                           "AND activo RETURNING id").fetchall()]
+            previos = c.execute("SELECT id, rol FROM usuarios WHERE rol IN ('admin_hotel', 'administrador') AND activo").fetchall()
+            ids = [f[0] for f in previos]
+            c.execute("UPDATE usuarios SET activo = false WHERE id = ANY(%s)", (ids,))
+            inactivos = [] if historicos else c.execute(
+                "SELECT id, rol FROM usuarios WHERE rol IN ('admin_hotel', 'administrador')").fetchall()
+            c.execute("UPDATE usuarios SET rol = 'recepcion' WHERE id = ANY(%s)", ([f[0] for f in inactivos],))
             c.commit()
-        self.addCleanup(lambda: psycopg.connect(URL_TEST).execute("UPDATE usuarios SET activo = true WHERE id = ANY(%s)", (ids,)).connection.commit())
+
+        def restaurar():
+            with psycopg.connect(URL_TEST) as c:
+                for uid, rol in inactivos:
+                    c.execute("UPDATE usuarios SET rol = %s WHERE id = %s", (rol, uid))
+                c.execute("UPDATE usuarios SET activo = true WHERE id = ANY(%s)", (ids,))
+                c.commit()
+        self.addCleanup(restaurar)
+
+    def _marcado_sin_aprobador(self, usuario_id):
+        with psycopg.connect(URL_TEST) as c:
+            return c.execute("SELECT sin_aprobador FROM cambios_rol WHERE usuario_id = %s", (usuario_id,)).fetchone()[0]
+
+    def test_primer_arranque_el_primer_aprobador_se_aplica_y_queda_marcado(self):
+        self._sin_aprobadores(historicos=False)
+        # Otro rol privilegiado no usa la excepción: solo crea al primer aprobador.
+        self.assertEqual(self._crear("sa", "dueno", "zz_dueno").status_code, 202)
         r = self._crear("sa", "admin_hotel", "zz_primero")
         self.assertEqual(r.status_code, 201, r.text)
         self.assertEqual(self._rol_de("zz_primero"), ("admin_hotel", True))
+        self.assertTrue(self._marcado_sin_aprobador(r.json()["id"]))
         with psycopg.connect(URL_TEST) as c:
-            self.assertTrue(c.execute("SELECT sin_aprobador FROM cambios_rol WHERE usuario_id = %s", (r.json()["id"],)).fetchone()[0])
-            self.assertTrue(c.execute("SELECT 1 FROM auditoria WHERE accion = 'cambio-rol' AND resultado LIKE '%SIN aprobador%'").fetchone())
+            self.assertTrue(c.execute("SELECT 1 FROM auditoria WHERE accion = 'cambio-rol' "
+                                      "AND resultado LIKE '%SIN aprobador (primer arranque)%'").fetchone())
+        # La excepción se agotó: el segundo espera validación.
+        self.assertEqual(self._crear("sa", "admin_hotel", "zz_segundo").status_code, 202)
+
+    def test_el_primer_arranque_no_se_reabre_al_dar_de_baja_al_aprobador(self):
+        self._sin_aprobadores(historicos=False)
+        r = self._crear("sa", "admin_hotel", "zz_primero")
+        with psycopg.connect(URL_TEST) as c:  # baja y, además, cambio de rol
+            c.execute("UPDATE usuarios SET activo = false, rol = 'recepcion' WHERE id = %s", (r.json()["id"],))
+            c.commit()
+        self.assertEqual(self._crear("sa", "admin_hotel", "zz_segundo").status_code, 202)
+        self.assertEqual(self._rol_de("zz_segundo"), ("admin_hotel", False))
+
+    def test_en_operacion_sin_segundo_aprobador_el_cambio_queda_pendiente(self):
+        self._sin_aprobadores(historicos=True)
+        r = self._crear("sa", "admin_hotel", "zz_pendiente")
+        self.assertEqual(r.status_code, 202, r.text)
+        self.assertEqual(self._rol_de("zz_pendiente"), ("admin_hotel", False))
+        self.assertFalse(self._marcado_sin_aprobador(r.json()["id"]))
+        r = self.c["sa"].post(f"/usuarios/{self._uid('rc')}/rol", json={"rol": "caja"})
+        self.assertEqual(r.status_code, 202, r.text)
+        self.assertEqual(self._rol_de("sa_t_rc")[0], "recepcion")
+
+    def test_recuperacion_autorizada_solo_nombra_un_aprobador_y_solo_el_super_admin(self):
+        from unittest import mock
+        self._sin_aprobadores(historicos=True)
+        with mock.patch.dict(os.environ, {"RECUPERAR_APROBADOR": "1"}):
+            self.assertEqual(self.c["ap"].post(f"/usuarios/{self._uid('rc')}/rol", json={"rol": "caja"}).status_code, 202)
+            self.assertEqual(self._crear("sa", "dueno", "zz_dueno").status_code, 202)
+            r = self._crear("sa", "admin_hotel", "zz_recuperada")
+            self.assertEqual(r.status_code, 201, r.text)
+            self.assertTrue(self._marcado_sin_aprobador(r.json()["id"]))
+            # Ya hay aprobador: la variable olvidada en el despliegue no abre nada más.
+            self.assertEqual(self._crear("sa", "admin_hotel", "zz_otra").status_code, 202)
 
     def test_lista_de_cambios_la_ven_quien_pide_y_quien_valida(self):
         self._crear("sa", "administrador", "zz_lista")
@@ -230,17 +285,29 @@ class CuentasHttpTest(unittest.TestCase):
             self.assertEqual(self.c["ah"].post(f"/usuarios/{self._uid('rc')}/{ruta}", json={"clave": "OtraClave123!"}, headers=self._h()).status_code, 403, ruta)
         self.assertEqual(self._crear("ah", "recepcion", "zz_ah_rec").status_code, 403)
 
-    def test_con_mfa_estricto_admin_y_dueno_sin_totp_solo_se_enrolan(self):
-        # #461: con MFA_ESTRICTO=1 la administración y el dueño sin segundo factor solo pueden enrolarse.
+    def test_sin_totp_admin_y_dueno_solo_se_enrolan_por_defecto(self):
+        # #461: sin definir la variable (o con otro valor que no sea 0) nadie privilegiado opera sin 2FA.
         from unittest import mock
-        with mock.patch.dict(os.environ, {"MFA_ESTRICTO": "1"}):
-            for k in ("adm", "ah", "dn", "ap"):
-                self.assertEqual(self.c[k].get("/sesion").status_code, 200, k)
-                self.assertEqual(self.c[k].get("/hotel/solicitudes").status_code, 403, k)
-            self.assertEqual(self.c["rc"].get("/hotel/solicitudes").status_code, 200)  # sin 2FA obligatorio
-            self._totp("adm")
-            self.assertEqual(self.c["adm"].get("/hotel/solicitudes").status_code, 200)
-        self.assertEqual(self.c["ah"].get("/hotel/solicitudes").status_code, 200)  # sin la variable, como antes
+        for valor in (None, "1", ""):
+            with self.subTest(MFA_ESTRICTO=valor), mock.patch.dict(os.environ):
+                os.environ.pop("MFA_ESTRICTO", None)
+                if valor is not None:
+                    os.environ["MFA_ESTRICTO"] = valor
+                self._totp("adm", valor=False)
+                for k in ("adm", "ah", "dn", "ap"):
+                    self.assertEqual(self.c[k].get("/sesion").status_code, 200, k)
+                    self.assertNotEqual(self.c[k].get("/cuenta/2fa").status_code, 403, k)
+                    self.assertEqual(self.c[k].get("/hotel/solicitudes").status_code, 403, k)
+                self.assertEqual(self.c["rc"].get("/hotel/solicitudes").status_code, 200)  # sin 2FA obligatorio
+                self._totp("adm")
+                self.assertEqual(self.c["adm"].get("/hotel/solicitudes").status_code, 200)
+
+    def test_mfa_estricto_0_lo_relaja_salvo_para_el_super_admin(self):
+        from unittest import mock
+        self._totp("sa", valor=False)
+        with mock.patch.dict(os.environ, {"MFA_ESTRICTO": "0"}):
+            self.assertEqual(self.c["ah"].get("/hotel/solicitudes").status_code, 200)
+            self.assertEqual(self.c["sa"].get("/hotel/solicitudes").status_code, 403)
 
 
 class CuentaInicialTest(unittest.TestCase):

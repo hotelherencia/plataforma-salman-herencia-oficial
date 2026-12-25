@@ -226,10 +226,12 @@ def _abrir_pool(database_url: str, maximo: int, timeout: float = 10.0) -> Connec
 
 @asynccontextmanager
 async def _ciclo_de_vida(app: FastAPI):
-    yield
-    pool = getattr(app.state, "pool", None)
-    if pool is not None:
-        pool.close(timeout=5)
+    try:
+        yield
+    finally:  # también si el servicio se apaga por un error
+        pool = getattr(app.state, "pool", None)
+        if pool is not None:
+            pool.close(timeout=5)
 
 
 def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion | None = None) -> FastAPI:

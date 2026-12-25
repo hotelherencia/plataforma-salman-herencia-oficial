@@ -86,12 +86,12 @@ RUTAS_ASEO = tuple(re.compile(p) for p in (
 
 
 def _exige_enrolado(rol: str) -> bool:
-    """El súper administrador nunca opera sin segundo factor. El resto de los roles que lo exigen
-    (administración y dueño) lo hacen con MFA_ESTRICTO=1: se activa cuando ya enrolaron su TOTP,
-    para no dejar sin acceso a quien aún no lo hizo (#461)."""
+    """Los roles que exigen segundo factor (administración y dueño) no operan sin él: entran, pero solo
+    alcanzan su sesión y su cuenta para enrolarlo (#461). Es así por defecto; MFA_ESTRICTO=0 lo relaja
+    de forma explícita (desarrollo y pruebas), salvo para el súper administrador, que nunca se relaja."""
     if rol == roles.SUPER_ADMIN:
         return True
-    return os.environ.get("MFA_ESTRICTO") == "1" and roles.exige_doble_factor(rol)
+    return os.environ.get("MFA_ESTRICTO") != "0" and roles.exige_doble_factor(rol)
 
 
 def requerir_sesion(
