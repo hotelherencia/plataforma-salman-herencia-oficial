@@ -144,8 +144,8 @@ try {
   // llegar preseleccionada por enlace, y el servidor debe rechazarla.
   const confirmarReserva = async ({ desdeLista = false } = {}) => {
     if (desdeLista) {
-      await recepcion.getByRole('textbox', { name: 'Desde' }).fill(INICIO)
-      await recepcion.getByRole('textbox', { name: 'Hasta' }).fill(FIN)
+      await recepcion.getByRole('textbox', { name: 'Llegada', exact: true }).fill(INICIO)
+      await recepcion.getByRole('textbox', { name: 'Salida', exact: true }).fill(FIN)
       await recepcion.getByLabel('Personas').fill('2')
       await recepcion.locator(`select option[value="${HAB}"]`).waitFor({ state: 'attached', timeout: 8000 })
       await recepcion.getByRole('combobox', { name: 'Habitación' }).selectOption(HAB)
@@ -157,6 +157,7 @@ try {
       esperar(!libre, `${HAB} figura entre las libres pese a noches sin tarifa`)
     }
     await recepcion.getByRole('textbox', { name: 'Huésped' }).fill('Huésped Noches')
+    await recepcion.getByRole('textbox', { name: 'Correo' }).first().fill('huesped@example.test')
     await recepcion.getByRole('textbox', { name: 'Número de documento' }).fill('11.111.111-1')
     await recepcion.getByRole('button', { name: 'Confirmar reserva' }).click()
     await recepcion.waitForTimeout(1500)
@@ -217,9 +218,9 @@ try {
     esperar(lista.length === 1 && lista[0].estado === 'confirmada', `releído: ${JSON.stringify(lista).slice(0, 200)}`)
     esperar(lista[0].tarifa_noche_aceptada_clp === ofrecida.tarifa_noche_clp, `tarifa aceptada ${lista[0].tarifa_noche_aceptada_clp} ≠ ofrecida ${ofrecida.tarifa_noche_clp}`)
     const detalle = await api('GET', `/hotel/reservas/${lista[0].reserva_id}`, { cookie: cRecepcion })
-    const cargos = (detalle.datos.cargos || []).reduce((s, x) => s + x.monto_clp, 0)
-    esperar(cargos === ofrecida.total_clp, `cargos ${cargos} ≠ total ofrecido ${ofrecida.total_clp} · ${JSON.stringify(detalle.datos).slice(0, 200)}`)
-    return `${lista[0].reserva_id}: $${ofrecida.tarifa_noche_clp}/noche, total $${ofrecida.total_clp} = cargos`
+    const cargos = detalle.datos.total_aceptado_clp // las noches se asientan en la cuenta al registrar la Llegada
+    esperar(cargos === ofrecida.total_clp, `total aceptado ${cargos} ≠ total ofrecido ${ofrecida.total_clp} · ${JSON.stringify(detalle.datos).slice(0, 200)}`)
+    return `${lista[0].reserva_id}: $${ofrecida.tarifa_noche_clp}/noche, total $${ofrecida.total_clp} aceptado`
   })
 } finally {
   await navegador.close()

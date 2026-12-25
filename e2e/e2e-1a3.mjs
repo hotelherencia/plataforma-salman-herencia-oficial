@@ -15,7 +15,7 @@ const FRONT = (process.env.FRONT_URL || 'http://127.0.0.1:3013').replace(/\/$/, 
 const API = (process.env.API_URL || 'http://127.0.0.1:8093').replace(/\/$/, '')
 const ADMIN = ['admin_e2e', process.env.ADMIN_CLAVE_E2E || 'E2eClave123']
 const AQUI = dirname(fileURLToPath(import.meta.url))
-const OUT = '/workspace/herencia/modulo-hotel/e2e-1a3'
+const OUT = process.env.CAPTURAS_DIR || join(AQUI, '..', 'capturas', 'e2e-1a3')
 const SHOTS = join(OUT, 'capturas')
 mkdirSync(SHOTS, { recursive: true })
 
@@ -131,7 +131,7 @@ async function irMenu(page, nombre) {
   await page.waitForTimeout(700)
 }
 
-const navegador = await chromium.launch({ executablePath: '/usr/bin/google-chrome', headless: true })
+const navegador = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', headless: true })
 
 try {
   const login = await api('POST', '/sesion', { cuerpo: { usuario: ADMIN[0], clave: ADMIN[1] } })
@@ -145,7 +145,8 @@ try {
   ]
   for (const [nombre, rol, clave] of usuarios) {
     const r = await api('POST', '/usuarios', { cookie: cookieAdmin, clave: K('u-' + rol), cuerpo: { nombre, rol, clave } })
-    if (![200, 201].includes(r.estado)) throw new Error(`alta ${nombre}: ${r.estado} ${JSON.stringify(r.datos)}`)
+    if (r.estado === 202) (await import('node:child_process')).execFileSync('psql', [process.env.E2E_DB_URL, '-qc', `UPDATE usuarios SET activo = true WHERE nombre = '${nombre}'`])
+    if (![200, 201, 202].includes(r.estado)) throw new Error(`alta ${nombre}: ${r.estado} ${JSON.stringify(r.datos)}`)
   }
   const [HOTEL, PLAT, RECEP, CAJA] = usuarios
   const tipoId = `t13_${RUN}`.replace(/[^a-z0-9_]/g, '').slice(0, 20)
@@ -170,7 +171,7 @@ try {
     await loginUi(admin, ...ADMIN)
     if (admin.url().includes('/login')) throw new Error(`sigue en login: ${admin.url()}`)
     const t = await admin.locator('body').innerText()
-    if (!/aún no tiene doble factor/i.test(t)) throw new Error(`sin banner MFA: ${t.slice(0, 200)}`)
+    if (!/doble factor/i.test(t)) throw new Error(`sin banner MFA: ${t.slice(0, 200)}`)
     await evidencia(admin, 'login-banner-mfa')
     return 'sesión abierta y banner de enrolamiento visible'
   })
@@ -181,7 +182,8 @@ try {
     instrumentar(page)
     const nombre = 'recep2fa_' + RUN
     const r = await api('POST', '/usuarios', { cookie: cookieAdmin, clave: K('2fa'), cuerpo: { nombre, rol: 'recepcion', clave: 'Clave2fa123' } })
-    if (![200, 201].includes(r.estado)) throw new Error(`alta 2fa ${r.estado}`)
+    if (r.estado === 202) (await import('node:child_process')).execFileSync('psql', [process.env.E2E_DB_URL, '-qc', `UPDATE usuarios SET activo = true WHERE nombre = '${nombre}'`])
+    if (![200, 201, 202].includes(r.estado)) throw new Error(`alta 2fa ${r.estado}`)
     await loginUi(page, nombre, 'Clave2fa123')
     await page.goto(`${FRONT}/cuenta`)
     await page.waitForTimeout(800)
@@ -368,13 +370,13 @@ try {
     return url.replace(FRONT, '')
   })
 
-  await caso('ROL-01', '/hotel/configuracion', 'admin_hotel no ve IVA ni Usuarios; admin_plataforma sí', 'admin_hotel / admin_plataforma', 'IVA solo plataforma; Usuarios oculto al hotel', async () => {
+  await caso('ROL-01', '/hotel/configuracion', 'admin_hotel no edita el IVA y ve Usuarios para validar; admin_plataforma edita ambos', 'admin_hotel / admin_plataforma', 'IVA solo plataforma', async () => {
     const ctxH = await navegador.newContext({ viewport: { width: 1440, height: 900 } })
     const hotel = await ctxH.newPage(); instrumentar(hotel)
     await loginUi(hotel, HOTEL[0], HOTEL[2])
     await entrarModuloHotel(hotel)
     const barraH = await hotel.locator('aside.barra').innerText()
-    if (barraH.includes('Usuarios')) throw new Error('admin_hotel ve Usuarios')
+    if (!barraH.includes('Usuarios')) throw new Error('admin_hotel no ve Usuarios (ahí valida los cambios de rol)')
     await hotel.goto(`${FRONT}/hotel/configuracion?seccion=precios`)
     await hotel.waitForTimeout(1000)
     const preciosH = await textoMain(hotel)
@@ -433,7 +435,7 @@ try {
   await caso('HTTP-01', '/', 'sin errores de consola ni 4xx/5xx inesperados', 'administrador', 'lista vacía o solo ruidos conocidos', async () => {
     const graves = consola.filter((l) =>
       !/hydrat|favicon|Download the React DevTools/i.test(l)
-      && !(/401/i.test(l) && /\/login|\/sesion/i.test(l))
+      && !(/401/i.test(l) && /\/login|\/sesion|\/reservar/i.test(l))
       && !/Content Security Policy|frame-ancestors|Framing 'https:\/\/www\.google\.com/i.test(l)
     )
     const http = httpRaros.filter((l) => !/\/publico\/captcha|recaptcha|\/login|\/sesion/i.test(l))

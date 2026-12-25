@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ROLES, apruebaCambiosDeRol, esAdminHotel, esAdminPlataforma, exigeDobleFactor, gestionaRecepcion, etiquetaRol, esAseo, veAseo, veDireccion } from '../lib/roles.js'
+import { ROLES, apruebaCambiosDeRol, esAdminHotel, esAdminPlataforma, exigeDobleFactor, gestionaRecepcion, etiquetaRol, esAseo, veAseo, veDireccion, veMantenciones } from '../lib/roles.js'
 
 test('roles: administrador histórico conserva ambas administraciones', () => {
   assert.ok(esAdminHotel('administrador'))
@@ -40,4 +40,9 @@ test('roles: súper administrador es toda la administración con doble factor; s
   assert.equal(etiquetaRol('super_admin'), 'Súper administrador')
   for (const rol of ['administrador', 'admin_hotel']) assert.ok(apruebaCambiosDeRol(rol), rol)
   for (const rol of ['super_admin', 'admin_plataforma', 'dueno', 'recepcion', 'caja', 'aseo', null]) assert.ok(!apruebaCambiosDeRol(rol), String(rol))
+})
+
+test('roles: mantenimiento preventivo solo para los roles que la API deja leer (ROLES_OPERACION)', () => {
+  for (const rol of ['recepcion', 'aseo', 'admin_hotel', 'administrador', 'super_admin']) assert.ok(veMantenciones(rol), rol)
+  for (const rol of ['caja', 'dueno', 'admin_plataforma', null]) assert.ok(!veMantenciones(rol), String(rol))
 })

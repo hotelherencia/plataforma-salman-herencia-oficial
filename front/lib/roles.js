@@ -69,6 +69,11 @@ export function veAseo(rol) {
   return esAseo(rol) || gestionaRecepcion(rol)
 }
 
+/** Mantenimiento preventivo del panel: espejo de ROLES_OPERACION (recepción, aseo y administración del hotel). */
+export function veMantenciones(rol) {
+  return veAseo(rol)
+}
+
 export function etiquetaRol(rol) {
   return ETIQUETAS_ROL[rol] || rol
 }

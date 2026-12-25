@@ -696,6 +696,27 @@ def monto_recargo(regla: dict | None, tarifa_noche: int | None, unidades: int) -
     return por_unidad * unidades
 
 
+def costo_llegada_anticipada(snapshot: dict, tarifa_noche: int | None, inicio: date, ahora: datetime) -> dict | None:
+    """Lo que cuesta registrar la Llegada en `ahora`, o None si no es anticipada (otro día, o ya es la hora).
+    Aplica la política congelada en la reserva, por hora iniciada, y descuenta lo ya cobrado al reservar."""
+    oficial = parse_hora(snapshot.get("hora_llegada_desde")) or time(14, 0)
+    if ahora.date() != inicio or ahora.time() >= oficial:
+        return None
+    regla = snapshot.get("llegada_anticipada") or {}
+    limite = parse_hora(regla.get("hora_limite"))
+    horas = _horas_iniciadas(ahora.time(), oficial, anticipada=True)
+    incluido = sum(int(r.get("monto_clp") or 0) for r in snapshot.get("recargos") or []
+                   if r.get("concepto") == "llegada_anticipada")
+    motivo = None
+    if not regla.get("permitida"):
+        motivo = "la política del hotel no permite la llegada anticipada"
+    elif limite and ahora.time() < limite:
+        motivo = f"la llegada anticipada se admite desde las {limite:%H:%M}"
+    total = monto_recargo(regla.get("recargo"), tarifa_noche, horas)
+    return {"permitida": motivo is None, "motivo": motivo, "horas": horas, "hora_llegada": f"{oficial:%H:%M}",
+            "incluido_clp": incluido, "monto_clp": max(0, total - incluido)}
+
+
 def _nota_recargo(bloque: dict, concepto: str) -> dict | None:
     if bloque.get("permitida") is False:
         return {"concepto": concepto, "motivo": "no_permitida"}
@@ -848,6 +869,7 @@ def snapshot_para_reserva(cuerpo: dict, item: dict | None = None) -> dict:
         "no_show": copy.deepcopy(cuerpo.get("no_show") or {}),
         "hora_llegada_desde": llegada.get("hora_llegada_desde"),
         "hora_salida_hasta": llegada.get("hora_salida_hasta"),
+        "llegada_anticipada": copy.deepcopy(llegada.get("llegada_anticipada") or {}),
         "recargos": (item or {}).get("recargos") or [],
         "total_recargos_clp": (item or {}).get("total_recargos_clp") or 0,
     }

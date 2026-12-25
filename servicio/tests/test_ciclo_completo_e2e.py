@@ -47,7 +47,7 @@ class CicloCompletoE2ETest(unittest.TestCase):
                 "TRUNCATE auditoria, avisos_envios, avisos_eventos, tareas_operativas, claves_idempotencia, liquidaciones, "
                 "efectos_nucleo, caja_movimientos, movimientos_directos, caja_turnos, cierres_diarios, pagos, "
                 "cargos, reservas, solicitudes, leads, contactos, tarifas, sesiones, usuarios, habitaciones, "
-                "clientes, movimientos_stock, productos RESTART IDENTITY CASCADE"
+                "clientes, huespedes, movimientos_stock, productos RESTART IDENTITY CASCADE"
             )
             conexion.execute("DELETE FROM ajustes WHERE empresa_id = %s AND clave = 'caja'", (EMPRESA,))
             seguridad.asegurar_admin_inicial(conexion, EMPRESA, ADMIN[0], ADMIN[1])
@@ -139,6 +139,8 @@ class CicloCompletoE2ETest(unittest.TestCase):
         rid = r_conv.json()["reserva_id"]
         hab_id = r_conv.json()["habitacion_id"]
         self.assertIn(hab_id, ("HAB-E2E-1", "HAB-E2E-2"))
+        # El documento de la solicitud pasa a la reserva: recepción no lo vuelve a pedir
+        self.assertEqual(self.staff.get(f"/hotel/reservas/{rid}").json()["huesped_documento"], "12.345.678-5")
 
         # 6. Anticipo pre-Llegada por transferencia con CAJA CERRADA ($40.000)
         r_ant = self.staff.post(
@@ -154,6 +156,8 @@ class CicloCompletoE2ETest(unittest.TestCase):
         # 7. Caso borde: sube la tarifa vigente a $80.000 antes de la Llegada; e intento de Llegada antes de 15:00 con documento
         with psycopg.connect(URL_TEST) as c:
             c.execute("UPDATE excepciones_precio SET precio_clp = 80000 WHERE habitacion_id = %s", (hab_id,))
+            # Como una reserva sin documento (convertida antes de 2026-12-21): lo captura la Llegada
+            c.execute("UPDATE reservas SET huesped_documento = NULL, huesped_documento_tipo = NULL WHERE id = %s", (rid,))
             c.commit()
         with a_las(inicio, hora=time(11, 0)):
             r_temprano = self.staff.post(

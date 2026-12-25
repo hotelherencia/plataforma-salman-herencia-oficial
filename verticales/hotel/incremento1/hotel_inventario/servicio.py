@@ -1105,8 +1105,11 @@ class ServicioHotelInventario:
             return [r for r in self._reservas.values() if r.estado is EstadoReserva.CONFIRMADA]
 
     def check_in(
-        self, empresa_id: str, reserva_id: str, ahora: datetime, firma_registro: str | None = None
+        self, empresa_id: str, reserva_id: str, ahora: datetime, firma_registro: str | None = None,
+        hora_llegada: time | None = None, anticipada: bool = False,
     ) -> Reserva:
+        """Llegada desde `hora_llegada` (por defecto 14:00). Con `anticipada`, también antes, pero solo el
+        mismo día: el cobro lo asienta quien la autoriza."""
         if empresa_id != self._empresa.id:
             self._evidencia.append(("check_in", reserva_id, EMPRESA_DESCONOCIDA))
         self._exigir_empresa(empresa_id)
@@ -1114,8 +1117,8 @@ class ServicioHotelInventario:
             reserva = self._reservas.get(reserva_id)
             if reserva is None or reserva.estado is not EstadoReserva.CONFIRMADA:
                 raise CheckInNoPermitido(reserva_id)
-            llegada = datetime.combine(reserva.inicio, HORA_LLEGADA)
-            if ahora < llegada:
+            llegada = datetime.combine(reserva.inicio, hora_llegada or HORA_LLEGADA)
+            if ahora < llegada and not (anticipada and ahora.date() == reserva.inicio):
                 raise CheckInNoPermitido("aún no es hora de llegada")
             if not reserva.huesped.documento:
                 motivo = "ingreso incompleto: documento faltante; deriva a recepción"

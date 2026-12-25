@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { decidirClave, mapearCuerpo, mensajePara, problemaConsulta } from '../js/leads.js'
+import { hoyLocal } from '../js/reserva.js'
 
 test('mapearCuerpo mapea los names del formulario histórico a snake_case', () => {
   const cuerpo = mapearCuerpo({
@@ -66,17 +67,20 @@ test('mapearCuerpo deja opcionales en null cuando el campo viene vacío', () => 
   assert.equal(cuerpo.mensaje, null)
 })
 
+// Fechas relativas: con fechas fijas la prueba empezaba a fallar al pasar el día.
+const enDias = (n) => hoyLocal(new Date(Date.now() + n * 86400000))
+
 test('problemaConsulta acepta el cuerpo del sitio y rechaza la salida anterior', () => {
   const valido = mapearCuerpo({
     name: 'Ana',
     email: 'ana@example.test',
     phone: '+56 9 5555 5555',
     guests: '2',
-    checkin: '2026-12-10',
-    checkout: '2026-12-12',
+    checkin: enDias(5),
+    checkout: enDias(7),
   })
   assert.equal(problemaConsulta(valido), null)
-  const invertido = { ...valido, check_in: '2026-12-12', check_out: '2026-12-10' }
+  const invertido = { ...valido, check_in: enDias(7), check_out: enDias(5) }
   assert.match(problemaConsulta(invertido), /posterior/)
 })
 

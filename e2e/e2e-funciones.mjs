@@ -180,7 +180,7 @@ try {
     return r.datos.reserva_id
   }
   const entrar = async (rid) => {
-    const r = await api('POST', `/hotel/reservas/${rid}/entrada`, { cookie: cRecepcion, clave: K(`ent-${rid}`), cuerpo: {} })
+    const r = await api('POST', `/hotel/reservas/${rid}/entrada`, { cookie: cRecepcion, clave: K(`ent-${rid}`), cuerpo: { llegada_anticipada: 'perdonar', motivo: 'prueba E2E' } })
     if (r.estado !== 200) throw new Error(`entrada ${rid}: ${r.estado} ${JSON.stringify(r.datos)}`)
   }
   const saldo = async (rid) => (await api('GET', `/hotel/reservas/${rid}`, { cookie: cAdmin })).datos.cuenta.saldo_clp
@@ -190,7 +190,7 @@ try {
   const R3 = await reservar(HAB[2], HOY, D(2), `Lucía ${APELLIDO}`, DOCS[2])
   await entrar(R1)
   await entrar(R2)
-  await api('POST', `/hotel/reservas/${R1}/pagos`, { cookie: cAdmin, clave: K('pago-r1'), cuerpo: { monto_clp: await saldo(R1), clave: K('cobro-r1'), modo: 'manual' } })
+  await api('POST', `/hotel/reservas/${R1}/pagos`, { cookie: cAdmin, clave: K('pago-r1'), cuerpo: { monto_clp: await saldo(R1), clave: K('cobro-r1'), modo: 'manual', medio: 'transferencia' } })
   let saleHoy = false
   if (DB_URL) {
     // La estadía R1 «empezó» hace dos días y sale hoy (no se puede reservar en pasado por API).
@@ -290,7 +290,7 @@ try {
   await caso('FN-PAG-02', '/hotel/pago', 'registrar un pago parcial desde la tarjeta', 'caja', 'ficha con saldo, resumen en castellano, sin datos técnicos; la caja lo lista con hora', async () => {
     await pCaja.locator(`[data-reserva="${R1}"]`).click()
     await pCaja.waitForTimeout(1300)
-    const saldoFicha = await pCaja.locator('[data-saldo]').getAttribute('data-saldo')
+    const saldoFicha = (await pCaja.locator('[data-saldo] strong').innerText()).replace(/\D/g, '')
     esperar(Number(saldoFicha) === 7000, `saldo en la ficha ${saldoFicha}`)
     await pCaja.getByRole('spinbutton', { name: 'Monto pagado (CLP)' }).fill('5000')
     esperar((await pCaja.locator('[data-pago="parcial"]').count()) === 1, 'sin aviso de pago parcial')
@@ -330,6 +330,10 @@ try {
     await pRec.waitForTimeout(1500)
     await evidencia(pRec, 'llegada-elegida')
     await pRec.getByRole('button', { name: 'Registrar Llegada' }).click()
+    // Antes de la hora de llegada la pantalla informa el cobro y pide confirmar.
+    await pRec.waitForTimeout(1200)
+    const cobrar = pRec.getByRole('button', { name: 'Registrar y cobrar' })
+    if (await cobrar.count()) await cobrar.click()
     await pRec.waitForTimeout(2000)
     const conf = await confirmacion(pRec)
     esperar(conf && conf.includes('Llegada registrada'), `confirmación: ${conf}`)

@@ -439,11 +439,14 @@ def reasignar(conexion: psycopg.Connection, hotel, empresa_id: str, reserva_id: 
 def entrada(
     conexion: psycopg.Connection, hotel, empresa_id: str, reserva_id: str, documento: str | None, ahora,
     documento_tipo: str | None = None, habitacion_id: str | None = None, personas: int | None = None, actor: str = "sistema",
+    anticipada: str | None = None,
 ) -> dict:
     """Check-in por `hotel.check_in` (ADP-5): documento, llegada ≥ 14:00, mantenimiento y unidad lista
     los decide el dominio; los rechazos salen como `TransicionInvalida` (409). Asienta la primera noche
     (la asienta el dominio) y las restantes con el precio de cada noche (#305), para que la salida
-    liquide la estadía completa. #360: si recepción elige otra unidad, se reasigna antes de entrar."""
+    liquide la estadía completa. #360: si recepción elige otra unidad, se reasigna antes de entrar.
+    Antes de la hora (2026-12-21) solo entra si recepción lo pide con `anticipada` «cobrar» o «perdonar»:
+    así ningún cobro ocurre sin que alguien lo haya visto."""
     from . import cobro, huespedes as huespedes_db  # evita el ciclo de importación
 
     fila = cobro._reserva_de_la_empresa(conexion, reserva_id, empresa_id, bloqueo=True)  # 403 y cerrojo de fila
@@ -479,7 +482,19 @@ def entrada(
                     "SELECT noche, precio_clp FROM reserva_noches WHERE reserva_id = %s", (reserva_id,)
                 ).fetchall()
             )
-            reserva = hotel.check_in(empresa_id, reserva_id, ahora)
+            temprano, hora_llegada = _llegada_anticipada(conexion, empresa_id, reserva_id, ahora)
+            if temprano and anticipada:
+                if not temprano["permitida"]:
+                    raise cobro.TransicionInvalida(temprano["motivo"])
+                if conexion.execute("SELECT 1 FROM reservas WHERE habitacion_id = %s AND estado = 'en_estadia' LIMIT 1",
+                                    (hab_actual,)).fetchone():
+                    raise cobro.TransicionInvalida(
+                        f"la habitación {hab_actual} sigue ocupada: elige otra o espera la Salida y el aseo")
+            reserva = hotel.check_in(empresa_id, reserva_id, ahora, hora_llegada=hora_llegada,
+                                     anticipada=bool(temprano and anticipada))
+            if temprano and anticipada == "cobrar" and temprano["monto_clp"]:
+                hotel.asentar_cargo(empresa_id, reserva_id, f"Llegada anticipada ({temprano['horas']} h)",
+                                    temprano["monto_clp"], clave="llegada-anticipada")
             noche = reserva.inicio + timedelta(days=1)
             while noche < reserva.fin:
                 # Congelamiento de tarifa (#305): respeta el precio pactado en reserva_noches
@@ -498,7 +513,33 @@ def entrada(
         raise cobro.TransicionInvalida("registra el documento del huésped para pasar la entrada") from error
     except CheckInNoPermitido as error:
         raise cobro.TransicionInvalida(str(error)) from error
-    return {"reserva_id": reserva_id, "habitacion_id": reserva.unidad_id, "estado": "en_estadia", "personas": personas if personas is not None else personas_actual}
+    resultado = {"reserva_id": reserva_id, "habitacion_id": reserva.unidad_id, "estado": "en_estadia", "personas": personas if personas is not None else personas_actual}
+    if temprano:
+        resultado["anticipada_horas"] = temprano["horas"]
+        resultado["anticipada_clp"] = temprano["monto_clp"] if anticipada == "cobrar" else 0
+        resultado["anticipada_perdonada_clp"] = temprano["monto_clp"] if anticipada == "perdonar" else 0
+    return resultado
+
+
+def _llegada_anticipada(conexion: psycopg.Connection, empresa_id: str, reserva_id: str, ahora) -> tuple:
+    """(costo de llegar ahora o None, hora oficial de llegada) según la política congelada en la reserva.
+    Una reserva anterior a este dato usa la regla de llegada anticipada vigente."""
+    from . import politicas
+
+    inicio, tarifa, snapshot = conexion.execute(
+        "SELECT inicio, tarifa_noche_aceptada_clp, politica_snapshot FROM reservas WHERE id = %s", (reserva_id,)
+    ).fetchone()
+    snapshot = dict(snapshot or {})
+    if "llegada_anticipada" not in snapshot:
+        vigente = politicas.de(conexion, empresa_id)["cuerpo"].get("llegada_salida") or {}
+        snapshot["llegada_anticipada"] = vigente.get("llegada_anticipada") or {}
+    return (politicas.costo_llegada_anticipada(snapshot, tarifa, inicio, ahora),
+            politicas.parse_hora(snapshot.get("hora_llegada_desde")))
+
+
+def costo_de_anticipar(conexion: psycopg.Connection, empresa_id: str, reserva_id: str, ahora) -> dict | None:
+    """Lo que se cobraría por registrar la Llegada ahora; None si no es anticipada."""
+    return _llegada_anticipada(conexion, empresa_id, reserva_id, ahora)[0]
 
 
 def _politica_congelada(conexion: psycopg.Connection, reserva_id: str, bloque: str) -> tuple:

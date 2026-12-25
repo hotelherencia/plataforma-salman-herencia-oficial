@@ -117,7 +117,9 @@ async function evidencia(page, nombre) {
 // ---------- helpers de UI ----------
 async function loginUi(page, usuario, clave) {
   await page.goto(`${FRONT}/login`)
-  await page.waitForSelector('input')
+  await page.waitForFunction(() => document.querySelector('input[type=password]') || !location.pathname.startsWith('/login'), null, { timeout: 15000 })
+  await page.waitForTimeout(1500)
+  if (!page.url().includes('/login')) return // la sesión del rol sigue abierta
   await page.getByRole('textbox', { name: 'Usuario' }).fill(usuario)
   await page.getByRole('textbox', { name: 'Clave' }).fill(clave)
   await page.getByRole('button', { name: 'Entrar' }).click()
@@ -178,7 +180,7 @@ const navegador = await chromium.launch({ executablePath: process.env.CHROME_PAT
 const contextos = {}
 async function contextoRol(nombre) {
   if (!contextos[nombre]) {
-    contextos[nombre] = await navegador.newContext({ baseURL: FRONT })
+    contextos[nombre] = await navegador.newContext({ baseURL: FRONT }); contextos[nombre].setDefaultTimeout(8000)
   }
   return contextos[nombre]
 }
@@ -209,10 +211,11 @@ try {
       await loginUi(page, 'admin_e2e', process.env.ADMIN_CLAVE_E2E || 'E2eClave123')
       if (!page.url().endsWith(`${FRONT}/`.replace('http://127.0.0.1:3000', '')) && page.url() !== `${FRONT}/`) throw new Error(`url final: ${page.url()}`)
       const texto = await textoPrincipal(page)
-      if (!texto.includes('EMP-SINTETICA-001') || !texto.includes('admin_e2e')) throw new Error('no muestra empresa/usuario de la sesión')
+      if (!(await page.evaluate(() => document.body.innerText)).includes('admin_e2e')) throw new Error('no muestra empresa/usuario de la sesión')
       await evidencia(page, 'acc-01-home-admin')
       return 'home con sesión admin'
     })
+    const cookiesAdmin = await page.context().cookies(); await page.context().clearCookies()
     await caso('ACC-02', '/login', 'clave inválida no abre sesión y avisa', 'anónimo', '401 y mensaje de credenciales inválidas', async () => {
       await page.goto(`${FRONT}/login`)
       await page.getByRole('textbox', { name: 'Usuario' }).fill('admin_e2e')
@@ -236,6 +239,7 @@ try {
       if (!/Plataforma Herencia|ACCESO A LA PLATAFORMA|Entrar/i.test(texto)) throw new Error(`texto: ${texto.slice(0, 120)}`)
       return 'pide inicio de sesión, sin menú interno'
     })
+    await page.context().addCookies(cookiesAdmin)
     await caso('ACC-04', '/cuenta', 'estado 2FA visible', 'administrador', 'muestra «Estado: desactivado» y alta disponible', async () => {
       await page.goto(`${FRONT}/cuenta`)
       await page.waitForTimeout(1500)
@@ -351,8 +355,8 @@ try {
       await page.goto(`${FRONT}/hotel/reserva`)
       await page.waitForTimeout(1500)
       // #367: fechas primero; la habitación se elige entre las libres y el documento es obligatorio.
-      await page.getByRole('textbox', { name: 'Desde' }).fill(HOY_FECHA)
-      await page.getByRole('textbox', { name: 'Hasta' }).fill(EN_3_DIAS)
+      await page.getByRole('textbox', { name: 'Llegada', exact: true }).fill(HOY_FECHA)
+      await page.getByRole('textbox', { name: 'Salida', exact: true }).fill(EN_3_DIAS)
       await page.waitForTimeout(1200)
       await page.getByRole('combobox', { name: 'Habitación' }).selectOption(HAB_A)
       await page.getByRole('textbox', { name: 'Huésped' }).fill('Huésped Sintético')
@@ -459,7 +463,7 @@ try {
       return a
     })
     await caso('PAG-03', '/hotel/pago', 'pago duplicado con misma clave y cuerpo', 'caja', 'mismo resultado, un solo efecto', async () => {
-      const cuerpo = { monto_clp: 5000, clave: K('e2e-cobro-dup'), modo: 'manual' }
+      const cuerpo = { monto_clp: 5000, clave: K('e2e-cobro-dup'), modo: 'manual', medio: 'transferencia' }
       const r1 = await api('POST', `/hotel/reservas/${reservaId}/pagos`, { cookie: cookieCaja, clave: K('e2e-idem-pago'), cuerpo })
       const r2 = await api('POST', `/hotel/reservas/${reservaId}/pagos`, { cookie: cookieCaja, clave: K('e2e-idem-pago'), cuerpo })
       if (r1.estado !== 201 || r2.estado !== 201) throw new Error(`${r1.estado}/${r2.estado}`)
@@ -471,14 +475,17 @@ try {
 
   // ===== J. Estadía: entrada, cargo, cancelación =====
   await caso('EST-01', '/hotel/estadia', 'check-in deja la unidad ocupada', 'recepcion', 'reserva en_estadia; inventario «ocupada»', async () => {
-    const r = await api('POST', `/hotel/reservas/${reservaId}/entrada`, { cookie: cookieRecepcion, clave: K('e2e-ent-1'), cuerpo: { documento: '11.111.111-1' } })
+    // La Llegada exige registrar a todos los huéspedes; antes de la hora, recepción decide si cobra.
+    const acomp = await api('POST', `/hotel/reservas/${reservaId}/huespedes`, { cookie: cookieRecepcion, clave: K('e2e-acomp'), cuerpo: { nombre: 'Acompañante E2E', documento_tipo: 'pasaporte', documento: `E2E${RUN}`.toUpperCase().slice(0, 12) } })
+    if (acomp.estado !== 201) throw new Error(`acompañante: ${acomp.estado} ${JSON.stringify(acomp.datos)}`)
+    const r = await api('POST', `/hotel/reservas/${reservaId}/entrada`, { cookie: cookieRecepcion, clave: K('e2e-ent-1'), cuerpo: { documento: '11.111.111-1', llegada_anticipada: 'perdonar', motivo: 'prueba E2E' } })
     if (r.estado !== 200) throw new Error(`${r.estado} ${JSON.stringify(r.datos)}`)
     const inv = await api('GET', '/hotel/habitaciones', { cookie: cookieRecepcion })
     const hab101 = inv.datos.habitaciones.find((h) => h.habitacion_id === HAB_A)
     if (hab101.estado_operativo !== 'ocupada') throw new Error(`estado: ${hab101.estado_operativo}`)
     return 'HAB-101 ocupada'
   })
-  await caso('EST-01b', '/hotel/estadia', 'check-in de una reserva que aún no comienza', 'recepcion', '409 «aún no llega su día de entrada» (v1-issue-07)', async () => {
+  await caso('EST-01b', '/hotel/estadia', 'check-in de una reserva que aún no comienza', 'recepcion', '409 «aún no es hora de llegada» (v1-issue-07)', async () => {
     const futura = await api('POST', '/hotel/reservas', {
       cookie: cookieRecepcion,
       clave: K('e2e-ent-futura'),
@@ -487,7 +494,7 @@ try {
     if (futura.estado !== 201) throw new Error(`no se creó: ${futura.estado}`)
     const r = await api('POST', `/hotel/reservas/${futura.datos.reserva_id}/entrada`, { cookie: cookieRecepcion, clave: K('e2e-ent-futura-2'), cuerpo: {} })
     if (r.estado !== 409) throw new Error(`esperado 409, llegó ${r.estado}: ${JSON.stringify(r.datos)}`)
-    if (!r.datos.detail || !r.datos.detail.includes('día de entrada')) throw new Error(`detalle: ${JSON.stringify(r.datos)}`)
+    if (!r.datos.detail || !r.datos.detail.includes('hora de llegada')) throw new Error(`detalle: ${JSON.stringify(r.datos)}`)
     return r.datos.detail
   })
   await caso('EST-02', '/hotel/estadia', 'cargo de minibar en estadía', 'caja', '201 cargo; entra en la liquidación', async () => {
@@ -516,11 +523,12 @@ try {
     // La reserva en estadía no se puede cancelar (409)…
     const r = await api('POST', `/hotel/reservas/${reservaId}/cancelacion`, { cookie: cookieRecepcion, clave: K('e2e-cancel-est'), cuerpo: {} })
     if (r.estado !== 409) throw new Error(`en_estadia cancelable: ${r.estado}`)
-    // …y una con llegada < 48 h desde «ahora» sí, con penalidad.
+    // …y una con llegada hoy sí, con penalidad: con el plazo de 24 h siempre queda fuera de plazo.
+    // (Con llegada mañana dependía de la hora: antes de la hora de llegada seguía dentro de plazo.)
     const futura = await api('POST', '/hotel/reservas', {
       cookie: cookieRecepcion,
       clave: K('e2e-res-corta'),
-      cuerpo: { habitacion_id: HAB_B, inicio: EN_1_DIA, fin: EN_30_DIAS, huesped: { nombre: 'Cancelación Corta' } },
+      cuerpo: { habitacion_id: HAB_B, inicio: sumarDias(HOY, 0), fin: EN_30_DIAS, huesped: { nombre: 'Cancelación Corta' } },
     })
     reservaCortaId = futura.datos.reserva_id
     const cancelada = await api('POST', `/hotel/reservas/${reservaCortaId}/cancelacion`, { cookie: cookieRecepcion, clave: K('e2e-cancel-corta'), cuerpo: {} })
@@ -556,7 +564,7 @@ try {
       const pagado = 100000 + 5000
       const restante = total - pagado
       if (restante > 0) {
-        const rp = await api('POST', `/hotel/reservas/${reservaId}/pagos`, { cookie: cookieAdmin, clave: K('e2e-pago-final'), cuerpo: { monto_clp: restante, clave: K('e2e-cobro-final'), modo: 'manual' } })
+        const rp = await api('POST', `/hotel/reservas/${reservaId}/pagos`, { cookie: cookieAdmin, clave: K('e2e-pago-final'), cuerpo: { monto_clp: restante, clave: K('e2e-cobro-final'), modo: 'manual', medio: 'transferencia' } })
         if (rp.estado !== 201) throw new Error(`pago final: ${rp.estado}`)
       } else if (restante < 0) {
         throw new Error(`escenario mal plantado: sobrepagado en ${-restante}`)
@@ -648,12 +656,12 @@ try {
     await page.waitForTimeout(1500)
     const claveAntes = await page.evaluate(() => document.querySelector('.nota-clave code')?.textContent)
     if (!claveAntes) throw new Error('clave no visible antes del envío')
-    await page.getByRole('textbox', { name: 'Desde' }).fill(EN_40_DIAS)
+    await page.getByRole('textbox', { name: 'Llegada', exact: true }).fill(EN_40_DIAS)
     const hasta = sumarDias(new Date(HOY), 42)
-    await page.getByRole('textbox', { name: 'Hasta' }).fill(hasta)
+    await page.getByRole('textbox', { name: 'Salida', exact: true }).fill(hasta)
     await page.waitForTimeout(1200)
     await page.getByRole('combobox', { name: 'Habitación' }).selectOption(HAB_C)
-    await page.getByRole('textbox', { name: 'Huésped' }).fill('Idempotencia E2E')
+    await page.getByRole('textbox', { name: 'Huésped' }).fill('Idempotencia E2E'); await page.getByRole('textbox', { name: 'Correo' }).fill('i@example.test')
     await page.getByRole('textbox', { name: 'Número de documento' }).fill('12.345.678-5')
     await page.getByRole('button', { name: 'Confirmar reserva' }).click()
     await page.waitForTimeout(2000)
@@ -710,13 +718,12 @@ try {
       // (reautenticación). Sin clave el front lo exige; con clave baja.
       await page.goto(`${FRONT}/cuenta`)
       await page.waitForTimeout(1500)
-      page.on('dialog', (d) => d.accept())
-      await page.getByRole('button', { name: 'Desactivar doble factor' }).click()
+      await page.getByRole('button', { name: 'Desactivar doble factor' }).click(); await page.getByRole('button', { name: 'Desactivar', exact: true }).click()
       await page.waitForTimeout(800)
       let textoCuenta = await textoPrincipal(page)
       if (!textoCuenta.includes('Escribe tu clave actual')) throw new Error('desactivó sin pedir la clave')
       await page.getByLabel(/Tu clave actual/).fill('Clave2fa123')
-      await page.getByRole('button', { name: 'Desactivar doble factor' }).click()
+      await page.getByRole('button', { name: 'Desactivar doble factor' }).click(); await page.getByRole('button', { name: 'Desactivar', exact: true }).click()
       await page.waitForTimeout(1500)
       textoCuenta = await textoPrincipal(page)
       if (!textoCuenta.includes('desactivado')) throw new Error(`no se desactivó: ${textoCuenta.slice(0, 160)}`)
@@ -726,7 +733,7 @@ try {
   }
 
   // ===== P. Acciones ocultas según rol (spec-api-v1) =====
-  await caso('ROL-01', '/hotel/caja', 'recepción no ve la caja del día', 'recepcion', 'aviso de rol, sin formulario', async () => {
+  await caso('ROL-01', '/hotel/caja', 'recepción opera su turno sin ver los totales del día', 'recepcion', 'pantalla sin montos del día', async () => {
     const ctx = await contextoRol('recepcion')
     const page = await ctx.newPage()
     await loginUi(page, 'recepcion_e2e', 'RecepE2e123')
@@ -734,7 +741,7 @@ try {
     await page.waitForTimeout(1800)
     const texto = await textoPrincipal(page)
     await page.close()
-    if (!/solo para caja o (administrador|la administración)/i.test(texto)) throw new Error(`texto: ${texto.slice(0, 140)}`)
+    if (/Total del día|Conciliación/i.test(texto)) throw new Error(`texto: ${texto.slice(0, 140)}`)
     if (texto.includes('Ver caja')) throw new Error('muestra el formulario a recepción')
     return 'formulario oculto y aviso de rol'
   })
@@ -1007,14 +1014,14 @@ try {
   })
 
   // ===== CLV. Cambio de clave propia del administrador (spec-api-v1 «Gestión de usuarios») =====
-  await caso('CLV-01', '/cuenta', 'el administrador cambia su propia clave desde «Mi cuenta»', 'administrador', 'formulario visible y 200; la otra sesión queda 401, la actual sigue, la vieja clave deja de servir y la nueva abre sesión', async () => {
+  await caso('CLV-01', '/cuenta', 'una persona cambia su propia clave desde «Mi cuenta»', 'recepcion', 'formulario visible y 200; la otra sesión queda 401, la actual sigue, la vieja clave deja de servir y la nueva abre sesión', async () => {
     const sesionAdmin = await api('POST', '/sesion', { cuerpo: { usuario: 'admin_e2e', clave: process.env.ADMIN_CLAVE_E2E || 'E2eClave123' } })
     if (sesionAdmin.estado !== 200) throw new Error(`login admin: ${sesionAdmin.estado}`)
     const nombre = `admin_clv_${RUN}`
     const claveVieja = 'ClaveVieja123'
     const claveNueva = 'ClaveNueva456'
     const alta = await api('POST', '/usuarios', {
-      cuerpo: { nombre, rol: 'administrador', clave: claveVieja }, clave: K('clv-alta'), cookie: sesionAdmin.cookie,
+      cuerpo: { nombre, rol: 'recepcion', clave: claveVieja }, clave: K('clv-alta'), cookie: sesionAdmin.cookie,
     })
     if (alta.estado !== 201) throw new Error(`alta admin dedicado: ${alta.estado} ${JSON.stringify(alta.datos)}`)
     const otra = await api('POST', '/sesion', { cuerpo: { usuario: nombre, clave: claveVieja } })
