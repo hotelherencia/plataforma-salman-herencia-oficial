@@ -45,6 +45,12 @@ class TarifasPublicasTest(unittest.TestCase):
             conexion.commit()
         self.cliente = TestClient(self.app)
 
+    def tearDown(self):
+        # Los precios base de estos tipos los heredan las habitaciones sin
+        # tarifa de otras pruebas (p. ej. HAB-SIN-TAR en test_adp4): no dejarlos.
+        with psycopg.connect(URL_TEST) as conexion:
+            conexion.execute("UPDATE tipos_habitacion SET precio_base_clp = NULL WHERE precio_base_clp IS NOT NULL")
+
     def test_tarifas_publicas_sin_sesion_y_con_cors_landing(self):
         r = self.cliente.get(
             "/publico/tarifas",
