@@ -309,6 +309,51 @@ class ConciliacionBancariaYTributariaTest(unittest.TestCase):
         # Recepción no accede -> 403
         self.assertEqual(self.recep.get("/hotel/contabilidad/tributario", params={"anio": 2026, "mes": 11}).status_code, 403)
 
+        # Cambiar la tasa vigente no altera un mes ya pasado (C05): todo el borrador queda idéntico.
+        self._cambiar_tasa("2026-12-15", 20)
+        despues = self.caja.get("/hotel/contabilidad/tributario", params={"anio": 2026, "mes": 11}).json()
+        self.assertEqual(despues, d)
+
+        # Una venta posterior usa la tasa nueva; el reverso de una venta antigua, la de esa venta.
+        with psycopg.connect(URL_TEST) as c:
+            c.execute("ALTER TABLE pagos DISABLE TRIGGER pagos_inmutables")
+            c.execute("UPDATE pagos SET fecha_contable = '2026-12-20' WHERE monto_clp = 119000 OR tipo = 'reverso'")
+            c.execute("ALTER TABLE pagos ENABLE TRIGGER pagos_inmutables")
+            c.commit()
+        dic = self.caja.get("/hotel/contabilidad/tributario", params={"anio": 2026, "mes": 12}).json()
+        self.assertEqual(dic["por_documento"]["boleta"]["iva_clp"], 19833)
+        self.assertEqual(dic["por_documento"]["nota_credito"]["iva_clp"], -9500)
+        self.assertEqual(dic["iva_pct"], 20.0)
+
+    def _cambiar_tasa(self, desde: str, tasa: int):
+        with psycopg.connect(URL_TEST) as c:
+            previas = c.execute("SELECT vigente_desde, tasa FROM iva_tasas").fetchall()
+            c.execute("INSERT INTO iva_tasas (vigente_desde, tasa) VALUES (%s, %s) "
+                      "ON CONFLICT (vigente_desde) DO UPDATE SET tasa = EXCLUDED.tasa", (desde, tasa))
+            c.commit()
+
+        def restaurar():
+            with psycopg.connect(URL_TEST) as c:
+                c.execute("DELETE FROM iva_tasas")
+                for fila in previas:
+                    c.execute("INSERT INTO iva_tasas (vigente_desde, tasa) VALUES (%s, %s)", fila)
+                c.commit()
+        self.addCleanup(restaurar)
+
+    def test_cambiar_la_tasa_queda_en_el_historial_desde_hoy(self):
+        from decimal import Decimal
+        from servicio import iva
+        with psycopg.connect(URL_TEST) as c:  # sin commit: se deshace al cerrar
+            hoy = c.execute("SELECT (now() AT TIME ZONE 'America/Santiago')::date").fetchone()[0]
+            antes = iva.tasa_en(c, hoy - timedelta(days=1))
+            iva.fijar_tasa(c, Decimal("21"), "prueba")
+            self.assertEqual(iva.tasa_en(c, hoy), Decimal("21"))
+            self.assertEqual(iva.tasa_en(c, hoy - timedelta(days=1)), antes)
+            sql = Path("servicio/migraciones/0081_iva_tasas_historial.sql").read_text(encoding="utf-8")
+            c.execute(sql)  # idempotente: no pisa el historial
+            self.assertEqual(iva.tasa_en(c, hoy), Decimal("21"))
+            c.rollback()
+
 
 if __name__ == "__main__":
     unittest.main()
