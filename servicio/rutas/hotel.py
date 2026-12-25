@@ -38,6 +38,7 @@ from .. import reservas as reservas_db
 from .. import seguridad
 from . import comun
 from .modelos import (
+    SIN_CAMA_ADICIONAL,
     CancelacionIn, CargoIn, DevolucionSaldoIn, DocumentoHuespedIn, GestionLeadIn, HabitacionIn, HuespedEdicionIn, LeadEdicionIn,
     LeadPublicoIn, LeadVinculoIn, MantenimientoIn, SolicitudEdicionIn,
     ObservacionIn, OcupacionIn, PagoIn, PATRON_ID_HABITACION, ReasignacionIn, ReservaHuespedEdicionIn, ReservaHuespedIn, VerificacionAseoIn, RechazoSolicitudIn, ReservaIn, ReversoCargoIn, ServicioIn,
@@ -142,7 +143,7 @@ def _extras_consulta(hora_llegada, hora_salida, cama_adicional, ninos, mascotas)
     if hora_salida:
         extras["hora_salida"] = hora_salida
     if cama_adicional:
-        extras["cama_adicional"] = True
+        raise HTTPException(status_code=422, detail=SIN_CAMA_ADICIONAL)
     if ninos:
         extras["ninos"] = ninos
     if mascotas:

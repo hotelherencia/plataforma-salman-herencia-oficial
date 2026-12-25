@@ -33,6 +33,7 @@ from .empresa_titular import (  # noqa: E402
     EMPRESA_TITULAR,
     EMPRESA_TITULAR_MARCA,
 )
+from . import alcance  # noqa: E402
 from . import documental  # noqa: E402
 from . import inventario_documental  # noqa: E402
 from .migracion import aplicar_migraciones, migraciones_pendientes  # noqa: E402
@@ -332,6 +333,20 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
         app.state.revisor_correo.iniciar()
     app.state.estados_oauth = google_oidc.EstadosOAuth()
     app.state.pendientes_mfa = google_oidc.PendientesMfa()
+
+    @app.middleware("http")
+    async def funciones_aplazadas(request, call_next):
+        # C01 (22-12-2026): lo que la V1 aplaza no opera, aunque el front lo oculte; nada se borra.
+        # Se registra antes que CORSMiddleware para que el 404 lleve las cabeceras CORS.
+        config = app.state.configuracion
+        aplazadas = config.funciones_aplazadas if config is not None else ()
+        funcion = alcance.funcion_de_ruta(request.url.path, aplazadas) if aplazadas else None
+        if funcion is not None:
+            return JSONResponse(
+                status_code=404,
+                content={"detail": f"{alcance.nombre(funcion)}: función aplazada en la V1", "funcion": funcion},
+            )
+        return await call_next(request)
 
     if configuracion is not None and configuracion.origen_front:
         from fastapi.middleware.cors import CORSMiddleware

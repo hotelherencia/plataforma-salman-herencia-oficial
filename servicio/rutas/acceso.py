@@ -107,7 +107,11 @@ def cerrar_sesion(request: Request, response: Response, conexion=Depends(comun.c
 
 
 @router.get("/sesion")
-def ver_sesion(sesion: seguridad.SesionActiva = Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+def ver_sesion(
+    request: Request,
+    sesion: seguridad.SesionActiva = Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
     (totp_activado,) = conexion.execute(
         "SELECT totp_activado FROM usuarios WHERE id = %s", (sesion.usuario_id,)
     ).fetchone()
@@ -119,6 +123,8 @@ def ver_sesion(sesion: seguridad.SesionActiva = Depends(comun.requerir_sesion), 
         "totp_activado": totp_activado,
         # Aviso persistente del front: administrador sin autenticador activo.
         "mfa_pendiente": roles.exige_doble_factor(sesion.rol) and not totp_activado,
+        # C01: el front oculta lo que la V1 aplaza (servicio/alcance.py).
+        "funciones_aplazadas": sorted(getattr(request.app.state.configuracion, "funciones_aplazadas", None) or ()),
     }
 
 

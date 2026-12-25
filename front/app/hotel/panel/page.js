@@ -9,6 +9,7 @@ import { Insignia, useContadorSolicitudes } from '../_componentes/contador-solic
 import Atencion from '../_componentes/atencion'
 import ResumenDueno from '../_componentes/resumen-dueno'
 import Mantenciones from '../_componentes/mantenciones'
+import { aplazada } from '../../../lib/alcance'
 import Comunicados from '../_componentes/comunicados'
 import Turnos from '../_componentes/turnos'
 import Biblioteca from '../_componentes/biblioteca'
@@ -189,7 +190,7 @@ export default function Panel() {
           {veDireccion(sesion.usuario.rol) && <ObservacionesDireccion rol={sesion.usuario.rol} />}
           {esAdminHotel(sesion.usuario.rol) && <CambiosDeRol rol={sesion.usuario.rol} />}
           <Atencion atencion={datos.atencion} />
-          {veMantenciones(sesion.usuario.rol) && <Mantenciones puedeGestionar={gestionaRecepcion(sesion.usuario.rol)} />}
+          {veMantenciones(sesion.usuario.rol) && !aplazada(sesion, 'mantencion') && <Mantenciones puedeGestionar={gestionaRecepcion(sesion.usuario.rol)} />}
           <Comunicados puedePublicar={esAdminHotel(sesion.usuario.rol)} />
           <Turnos usuario={sesion.usuario.usuario} puedeAdministrar={esAdminHotel(sesion.usuario.rol)} />
           <LibroNovedades

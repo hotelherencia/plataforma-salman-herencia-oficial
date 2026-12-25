@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { api, mensajeDeError, MarcoHotel, useSesion, useClaveOperacion, alRechazar, SalidaJson } from '../../../lib/api'
 import { gestionaRecepcion } from '../../../lib/roles'
+import { aplazada } from '../../../lib/alcance'
 import { fechaHora } from '../../../lib/formato'
 
 /** Bandeja del agente de reservas N0 (V1-ISSUE-30): recepción o administrador
@@ -29,7 +30,8 @@ export default function Agente() {
   const [claveDescarte, renovarDescarte] = useClaveOperacion()
 
   const rol = sesion.fase === 'ok' ? sesion.usuario.rol : null
-  const puedeGestionar = gestionaRecepcion(rol)
+  const enV1 = !aplazada(sesion, 'asistente_ia')
+  const puedeGestionar = gestionaRecepcion(rol) && enV1
 
   async function cargar(filtro) {
     setError('')
@@ -157,6 +159,14 @@ export default function Agente() {
     } catch {
       setError('No se pudo copiar al portapapeles.')
     }
+  }
+
+  if (sesion.fase === 'ok' && !enV1) {
+    return (
+      <MarcoHotel titulo="Agente de reservas">
+        <p className="estado">El asistente con IA está aplazado en la V1: las consultas se responden a mano por WhatsApp o correo.</p>
+      </MarcoHotel>
+    )
   }
 
   if (sesion.fase === 'ok' && !puedeGestionar) {

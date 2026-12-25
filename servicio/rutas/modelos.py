@@ -16,6 +16,16 @@ from .. import leads as leads_mod
 from ..tipos_habitacion import MAX_LOTE, PATRON_ID_TIPO, PATRON_PREFIJO
 
 
+
+SIN_CAMA_ADICIONAL = "La V1 no admite cama adicional: si no caben, se ofrece otra habitación."
+
+
+def _sin_cama_adicional(valor: bool | None) -> bool | None:
+    """C01 (22-12-2026): la V1 no agrega camas ni personas extra a una habitación."""
+    if valor:
+        raise ValueError(SIN_CAMA_ADICIONAL)
+    return valor
+
 class Credenciales(BaseModel):
     usuario: str
     clave: str
@@ -167,6 +177,11 @@ class ReservaIn(BaseModel):
     convenio_id: str | None = Field(default=None, max_length=50)
     cliente_id: str | None = Field(default=None, max_length=50)
     es_huesped_provisorio: bool = False
+
+    @field_validator("cama_adicional")
+    @classmethod
+    def _sin_cama(cls, valor):
+        return _sin_cama_adicional(valor)
 
 
 class ReceptorFacturaIn(BaseModel):
@@ -707,6 +722,11 @@ class SimulacionPoliticaIn(BaseModel):
     ninos: int | None = Field(default=None, ge=1, le=30)
     mascotas: bool | None = None
 
+    @field_validator("cama_adicional")
+    @classmethod
+    def _sin_cama(cls, valor):
+        return _sin_cama_adicional(valor)
+
     def extras(self) -> dict:
         return {
             clave: valor
@@ -940,6 +960,11 @@ class GrupoHabitacionIn(BaseModel):
     mascotas: bool | None = None
     huespedes: list[ReservaHuespedIn] | None = Field(default=None, max_length=30)
 
+    @field_validator("cama_adicional")
+    @classmethod
+    def _sin_cama(cls, valor):
+        return _sin_cama_adicional(valor)
+
     @model_validator(mode="after")
     def _fechas_validas(self):
         if self.fin <= self.inicio:
@@ -974,6 +999,11 @@ class GrupoReservaIn(BaseModel):
     cama_adicional: bool | None = None
     mascotas: bool | None = None
     huespedes: list[ReservaHuespedIn] | None = Field(default=None, max_length=30)
+
+    @field_validator("cama_adicional")
+    @classmethod
+    def _sin_cama(cls, valor):
+        return _sin_cama_adicional(valor)
 
     @model_validator(mode="after")
     def _modo_valido(self):

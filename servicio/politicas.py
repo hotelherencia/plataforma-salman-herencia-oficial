@@ -499,8 +499,9 @@ def validar_cuerpo(cuerpo: dict) -> dict:
             "recargo_persona_extra_clp": _entero(
                 ninos.get("recargo_persona_extra_clp"), "recargo_persona_extra_clp", 0, 100_000_000
             ),
-            "cama_adicional_permitida": _bool(ninos.get("cama_adicional_permitida"), "cama_adicional_permitida"),
-            "recargo_cama_adicional": _validar_recargo(ninos.get("recargo_cama_adicional"), "recargo_cama_adicional"),
+            # C01 (22-12-2026): la V1 no admite cama adicional; se fija aquí aunque el cuerpo diga otra cosa.
+            "cama_adicional_permitida": False,
+            "recargo_cama_adicional": None,
             "nota_confirmacion": _texto(ninos.get("nota_confirmacion"), "ninos_cama.nota_confirmacion", 800),
         },
         "mascotas": {
@@ -784,18 +785,8 @@ def calcular_recargos(cuerpo: dict, tarifa_noche: int | None, noches: int, extra
 
     ninos_cama = cuerpo.get("ninos_cama") or {}
     if extras.get("cama_adicional"):
-        if ninos_cama.get("cama_adicional_permitida") is False:
-            avisos.append({"concepto": "cama_adicional", "motivo": "no_permitida"})
-        elif ninos_cama.get("recargo_cama_adicional"):
-            unidades = noches if ninos_cama["recargo_cama_adicional"]["por"] == "noche" else 1
-            recargos.append({
-                "concepto": "cama_adicional",
-                "horas": None,
-                "monto_clp": monto_recargo(ninos_cama["recargo_cama_adicional"], tarifa_noche, unidades),
-                "detalle": "Cama adicional",
-            })
-        else:
-            avisos.append({"concepto": "cama_adicional", "motivo": "pendiente_de_confirmar"})
+        # C01 (22-12-2026): nunca se cobra; las rutas ya la rechazan y una política guardada antes no la reabre.
+        avisos.append({"concepto": "cama_adicional", "motivo": "no_permitida"})
     if extras.get("ninos"):
         if ninos_cama.get("recargo_nino"):
             unidades = noches if ninos_cama["recargo_nino"]["por"] == "noche" else 1

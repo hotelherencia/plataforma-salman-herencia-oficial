@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { api, clp, mensajeDeError, Campo, CampoSelect } from '../../../lib/api'
+import { api, clp, mensajeDeError, Campo, CampoSelect, useSesion } from '../../../lib/api'
+import { aplazada } from '../../../lib/alcance'
 import { fechaATexto, plural } from '../../../lib/formato'
 import { nombreMedio } from '../../../lib/caja'
 
@@ -28,6 +29,9 @@ function descomponerPeriodo(periodo) {
  * Vive dentro de Caja y pagos → Libro contable, sin agregar ítems al menú lateral.
  */
 export default function ConciliacionBancariaTributaria({ esAdmin = false }) {
+  // C01: la conciliación bancaria y las comisiones son contabilidad avanzada (aplazada en la V1);
+  // el borrador tributario F29 sigue.
+  const conBanco = !aplazada(useSesion(), 'contabilidad_avanzada')
   const [periodo, setPeriodo] = useState(periodoActual)
   const [panelBanco, setPanelBanco] = useState(null)
   const [comisiones, setComisiones] = useState([])
@@ -56,20 +60,22 @@ export default function ConciliacionBancariaTributaria({ esAdmin = false }) {
     setCargando(true)
     const { anio, mes } = descomponerPeriodo(per)
     try {
+      const sinBanco = { estado: 204, datos: null }
       const [rBanco, rF29, rCom] = await Promise.all([
-        api(`/hotel/contabilidad/cartolas?periodo=${encodeURIComponent(per)}`),
+        conBanco ? api(`/hotel/contabilidad/cartolas?periodo=${encodeURIComponent(per)}`) : sinBanco,
         api(`/hotel/contabilidad/tributario?anio=${anio}&mes=${mes}`),
-        api('/hotel/contabilidad/comisiones-medios'),
+        conBanco ? api('/hotel/contabilidad/comisiones-medios') : sinBanco,
       ])
       if (rBanco.estado === 403 || rF29.estado === 403) {
         setPanelBanco(null)
         setF29(null)
         return
       }
-      if (rBanco.estado < 400) setPanelBanco(rBanco.datos)
+      if (!conBanco) setPanelBanco(null)
+      else if (rBanco.estado < 400) setPanelBanco(rBanco.datos)
       else setError(mensajeDeError(rBanco.datos, rBanco.estado))
       if (rF29.estado < 400) setF29(rF29.datos)
-      if (rCom.estado < 400) {
+      if (conBanco && rCom.estado < 400) {
         const mapa = rCom.datos.comisiones || {}
         setComisiones(Object.entries(mapa).map(([medio, cfg]) => ({ medio, ...cfg })))
       }
@@ -78,7 +84,7 @@ export default function ConciliacionBancariaTributaria({ esAdmin = false }) {
     } finally {
       setCargando(false)
     }
-  }, [periodo])
+  }, [periodo, conBanco])
 
   useEffect(() => { cargarTodo(periodo) }, [cargarTodo, periodo])
 
@@ -202,7 +208,7 @@ export default function ConciliacionBancariaTributaria({ esAdmin = false }) {
   return (
     <>
       <section className="tarjeta" aria-label="Conciliación bancaria y borrador tributario">
-        <h2>Conciliación bancaria y borrador tributario (F29)</h2>
+        <h2>{conBanco ? 'Conciliación bancaria y borrador tributario (F29)' : 'Borrador tributario (F29)'}</h2>
         <form className="formulario" onSubmit={(e) => { e.preventDefault(); cargarTodo(periodo) }}>
           <Campo etiqueta="Periodo (AAAA-MM)" type="month" value={periodo} onChange={(e) => setPeriodo(e.target.value)} />
           <button type="submit" className="boton-secundario" disabled={cargando}>

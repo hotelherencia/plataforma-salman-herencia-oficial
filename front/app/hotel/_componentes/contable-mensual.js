@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { api, clp, mensajeDeError, Campo } from '../../../lib/api'
+import { api, clp, mensajeDeError, Campo, useSesion } from '../../../lib/api'
+import { aplazada } from '../../../lib/alcance'
 import { fechaATexto } from '../../../lib/formato'
 
 /**
@@ -10,6 +11,8 @@ import { fechaATexto } from '../../../lib/formato'
  * - Cierre mensual y matriz habitaciones × días (equivalente a «Ocupación 2026») con descarga CSV.
  */
 export default function ContableMensual({ fechaDia, esAdmin }) {
+  // C01: el cierre mensual es contabilidad avanzada (aplazada en la V1); la cuadratura diaria sigue.
+  const conCierreMensual = !aplazada(useSesion(), 'contabilidad_avanzada')
   const [cuadratura, setCuadratura] = useState(null)
   const [errCuad, setErrCuad] = useState('')
 
@@ -50,7 +53,7 @@ export default function ContableMensual({ fechaDia, esAdmin }) {
     }
   }, [anio, mes])
 
-  useEffect(() => { cargarMes(anio, mes) }, [anio, mes, cargarMes])
+  useEffect(() => { if (conCierreMensual) cargarMes(anio, mes) }, [anio, mes, cargarMes, conCierreMensual])
 
   async function cerrarMes(e) {
     e.preventDefault()
@@ -159,6 +162,8 @@ export default function ContableMensual({ fechaDia, esAdmin }) {
         )}
       </section>
 
+      {conCierreMensual && (
+        <>
       <section className="tarjeta" aria-label="Cierre mensual y matriz habitaciones por días">
         <h2>Cierre mensual y matriz de ocupación</h2>
         <form
@@ -247,6 +252,8 @@ export default function ContableMensual({ fechaDia, esAdmin }) {
           </>
         )}
       </section>
+        </>
+      )}
     </>
   )
 }

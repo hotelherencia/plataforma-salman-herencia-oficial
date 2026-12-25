@@ -2,7 +2,8 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { api, clp } from '../../../lib/api'
+import { api, clp, useSesion } from '../../../lib/api'
+import { aplazada } from '../../../lib/alcance'
 import { porcentaje } from '../../../lib/formato'
 import { rangoMes, resumenSerie, puntosLinea } from '../../../lib/panel-serie'
 import { alertasDueno, flechaVariacion, mesAnterior, variacion } from '../../../lib/resumen-dueno'
@@ -33,9 +34,14 @@ function Kpi({ titulo, valor, pie }) {
 /** Resumen del dueño: el mes en una mirada, comparado con el anterior, más lo que pide su atención. */
 export default function ResumenDueno({ corte }) {
   const [d, setD] = useState(null)
+  // C01: sin compras ni mantención en la V1, el resumen no las pide.
+  const sesion = useSesion()
+  const conCompras = !aplazada(sesion, 'compras')
+  const conMantencion = !aplazada(sesion, 'mantencion')
+  const lista = sesion.fase === 'ok'
 
   useEffect(() => {
-    if (!corte) return
+    if (!corte || !lista) return
     let vivo = true
     ;(async () => {
       const mes = rangoMes(corte)
@@ -44,8 +50,8 @@ export default function ResumenDueno({ corte }) {
         leer(`/hotel/indicadores?desde=${mes.desde}&hasta=${mes.hasta}`),
         leer(`/hotel/indicadores?desde=${ant.desde}&hasta=${ant.hasta}`),
         leer('/hotel/contabilidad/cuentas-por-cobrar'),
-        leer('/hotel/productos/cuentas-por-pagar?estado=pendientes'),
-        leer('/hotel/mantenciones?dentro_de_dias=0'),
+        conCompras ? leer('/hotel/productos/cuentas-por-pagar?estado=pendientes') : null,
+        conMantencion ? leer('/hotel/mantenciones?dentro_de_dias=0') : null,
         leer('/hotel/sugerencias?estado=nueva'),
         leer('/hotel/turnos/cambios?estado=pendiente'),
       ])
@@ -54,7 +60,7 @@ export default function ResumenDueno({ corte }) {
     return () => {
       vivo = false
     }
-  }, [corte])
+  }, [corte, lista, conCompras, conMantencion])
 
   if (!d || !d.actual) return null
   const p = d.actual.periodo_indicadores
