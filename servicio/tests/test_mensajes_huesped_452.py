@@ -91,6 +91,17 @@ class MensajesTest(unittest.TestCase):
         self.assertEqual({x["plantilla"] for x in m["mensajes"]},
                          {"confirmacion", "recordatorio", "solicitar_datos", "cancelacion", "gracias"})
 
+    def test_una_reserva_anterior_no_muestra_la_jerga_de_su_copia_de_la_politica(self):
+        rid = self._reservar(correo="ana@example.com")
+        with psycopg.connect(URL_TEST) as c:
+            c.execute("UPDATE reservas SET politica_snapshot = jsonb_set(politica_snapshot, '{texto_cancelacion}', "
+                      "'\"se cobra el total de la reserva (control no-show)\"') WHERE id = %s", (rid,))
+            c.commit()
+        mensajes = self.recep.get(f"/hotel/reservas/{rid}/mensajes").json()["mensajes"]
+        texto = next(m for m in mensajes if m["plantilla"] == "confirmacion")["texto"]
+        self.assertIn("\nSe cobra el total de la reserva.\n", texto)
+        self.assertNotIn("no-show", texto)
+
     def test_sin_contacto_alerta_y_datos_faltantes_en_la_ficha(self):
         rid = self._reservar()
         m = self.recep.get(f"/hotel/reservas/{rid}/mensajes").json()

@@ -5,6 +5,7 @@ export const ETIQUETA_AREA = {
   general: 'General', limpieza: 'Limpieza', banos: 'Baños',
   lavanderia: 'Lavandería', desayunos: 'Desayunos', mantencion: 'Mantención',
 }
+export const ETIQUETA_CORREO_HUESPED = { confirmacion: 'Confirmación de la reserva', recordatorio: 'Recordatorio de la Llegada' }
 export const ETIQUETA_ESTADO_INCIDENCIA = { abierta: 'Abierta', en_curso: 'En curso', resuelta: 'Resuelta', cerrada: 'Cerrada' }
 
 export function etiqueta(mapa, valor) {
@@ -21,6 +22,7 @@ export function resumirAtencion(atencion) {
   }
   n('llegadas_atrasadas', 'llegada atrasada', 'llegadas atrasadas')
   n('salidas_atrasadas', 'salida atrasada', 'salidas atrasadas')
+  n('correos_sin_enviar', 'correo al huésped sin enviar', 'correos al huésped sin enviar')
   n('limpiezas_por_verificar', 'limpieza por verificar', 'limpiezas por verificar')
   n('incidencias_abiertas', 'incidencia abierta', 'incidencias abiertas')
   n('productos_bajo_minimo', 'producto bajo el mínimo', 'productos bajo el mínimo')

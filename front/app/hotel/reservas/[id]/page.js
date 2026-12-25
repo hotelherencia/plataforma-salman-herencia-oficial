@@ -16,6 +16,7 @@ import { fechaATexto, fechaHora, plural } from '../../../../lib/formato'
 import { nombreDocumento, nombreMedio } from '../../../../lib/caja'
 import { useMensajes } from '../../../_componentes/centro-mensajes'
 import { confirmarCierre, textoCerrada } from '../../../../lib/cancelacion'
+import { textoMontoAgencia } from '../../../../lib/agencia'
 
 /**
  * Detalle de la reserva con su cuenta (spec-hotel-operacion-v1 §3.2). El saldo
@@ -244,6 +245,12 @@ export default function DetalleReserva() {
               </dd>
               <dt>Tarifa aceptada</dt>
               <dd>{clp(reserva.tarifa_noche_aceptada_clp)}/noche (congelada al confirmar)</dd>
+              {reserva.monto_agencia_clp && (
+                <>
+                  <dt>Cobrado por el sitio</dt>
+                  <dd>{textoMontoAgencia(reserva.monto_agencia_clp, reserva.total_lista_clp)}</dd>
+                </>
+              )}
               {reserva.huesped_documento !== undefined && (
                 <>
                   <dt>Documento</dt>

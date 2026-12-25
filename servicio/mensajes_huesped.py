@@ -1,8 +1,9 @@
 """Mensajes preformateados al huésped (#452) y datos que faltan para contratar (#454).
 
 La plataforma arma el texto de cada plantilla con los datos de la reserva y deja tres salidas:
-copiar, abrir WhatsApp (`wa.me`) y enviar por el buzón de correo de la plataforma. No envía solo:
-cada envío lo decide una persona de recepción y queda registrado sin el cuerpo del mensaje.
+copiar, abrir WhatsApp (`wa.me`) y enviar por el buzón de correo de la plataforma. Aquí cada envío lo
+decide una persona de recepción y queda registrado sin el cuerpo del mensaje; la confirmación y el
+recordatorio que salen solos están en `correo_huesped`.
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from urllib.parse import quote
 
 import psycopg
 
-from . import canal_publico, operacion, seguridad
+from . import canal_publico, operacion, politicas, seguridad
 
 MARCA = "Hotel Herencia"
 PATRON_CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
@@ -128,14 +129,17 @@ def datos_faltantes(conexion: psycopg.Connection, reserva_id: str) -> list[str]:
 
 def _variables(conexion: psycopg.Connection, empresa_id: str, reserva_id: str) -> dict:
     r = conexion.execute(
-        "SELECT r.huesped_nombre, r.inicio, r.fin, r.total_aceptado_clp, h.tipo, r.politica_snapshot "
-        "FROM reservas r JOIN habitaciones h ON h.id = r.habitacion_id "
+        "SELECT r.huesped_nombre, r.inicio, r.fin, r.total_aceptado_clp, COALESCE(t.nombre, h.tipo), "
+        "r.politica_snapshot FROM reservas r JOIN habitaciones h ON h.id = r.habitacion_id "
+        "LEFT JOIN tipos_habitacion t ON t.id = h.tipo "
         "WHERE r.id = %s AND r.empresa_id = %s", (reserva_id, empresa_id),
     ).fetchone()
     if r is None:
         return {}
     nombre, inicio, fin, total, tipo, snapshot = r
-    cancelacion = (snapshot or {}).get("texto_cancelacion") or ""
+    cancelacion = (politicas.sin_jerga((snapshot or {}).get("texto_cancelacion")) or "").strip()
+    if cancelacion:  # la política se guarda como fragmento; al huésped le llega como frase
+        cancelacion = cancelacion[0].upper() + cancelacion[1:].rstrip(".") + "."
     return {
         "nombre": (nombre or "").split(" ")[0] if nombre else "",
         "reserva": reserva_id, "llegada": _fecha(inicio), "salida": _fecha(fin),
@@ -147,6 +151,30 @@ def _variables(conexion: psycopg.Connection, empresa_id: str, reserva_id: str) -
 class _Seguro(dict):
     def __missing__(self, clave):
         return ""
+
+
+def componer(conexion: psycopg.Connection, empresa_id: str, reserva_id: str, plantilla: str,
+             grupo_id: str | None = None, llegada: date | None = None) -> tuple[str, str, list[str]]:
+    """(asunto, texto, reservas que cubre) de un correo automático. En un grupo de varias habitaciones es
+    un solo mensaje que las nombra todas; con `llegada`, solo las que llegan ese día."""
+    variables = _variables(conexion, empresa_id, reserva_id)
+    habitaciones = conexion.execute(
+        "SELECT r.id, r.inicio, r.fin, r.total_aceptado_clp, COALESCE(t.nombre, h.tipo) FROM reservas r "
+        "JOIN habitaciones h ON h.id = r.habitacion_id LEFT JOIN tipos_habitacion t ON t.id = h.tipo "
+        "WHERE r.empresa_id = %s AND r.grupo_id = %s AND r.estado = 'confirmada' "
+        "AND (%s::date IS NULL OR r.inicio = %s) ORDER BY r.inicio, r.habitacion_id",
+        (empresa_id, grupo_id, llegada, llegada)).fetchall() if grupo_id else []
+    if len(habitaciones) > 1 and plantilla == "confirmacion":
+        lineas = "\n".join(f"- {tipo}: del {_fecha(ini)} al {_fecha(fin)} ({(fin - ini).days} noche(s)), {_clp(total)}. "
+                           f"Reserva {rid}." for rid, ini, fin, total, tipo in habitaciones)
+        asunto = f"Tu reserva de {len(habitaciones)} habitaciones en {MARCA}"
+        texto = (f"Hola {variables['nombre']}, tu reserva de {len(habitaciones)} habitaciones en {MARCA} está "
+                 f"confirmada.\n{lineas}\nTotal: {_clp(sum(h[3] or 0 for h in habitaciones))}.\n"
+                 f"{variables['cancelacion']}\nSi necesitas cambiar algo, responde este mensaje.")
+    else:
+        _, asunto, texto = PLANTILLAS[plantilla]
+        asunto, texto = asunto.format_map(_Seguro(variables)), texto.format_map(_Seguro(variables))
+    return asunto, texto, [h[0] for h in habitaciones] or [reserva_id]
 
 
 def armar(conexion: psycopg.Connection, empresa_id: str, reserva_id: str) -> dict | None:
@@ -175,7 +203,7 @@ def armar(conexion: psycopg.Connection, empresa_id: str, reserva_id: str) -> dic
     }
 
 
-def _registrar(conexion, empresa_id, reserva_id, plantilla, canal, destino, estado, actor, detalle=None):
+def registrar(conexion, empresa_id, reserva_id, plantilla, canal, destino, estado, actor, detalle=None):
     conexion.execute(
         "INSERT INTO mensajes_huesped_envios (id, empresa_id, reserva_id, plantilla, canal, "
         "destino_enmascarado, estado, detalle, actor) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
@@ -191,7 +219,7 @@ def registrar_whatsapp_abierto(conexion, empresa_id, reserva_id, plantilla, acto
     contacto = contacto_de_reserva(conexion, reserva_id)
     if not contacto["telefono"]:
         raise SinDestino("la reserva no tiene teléfono")
-    _registrar(conexion, empresa_id, reserva_id, plantilla, "whatsapp_manual", contacto["telefono"], "abierto", actor)
+    registrar(conexion, empresa_id, reserva_id, plantilla, "whatsapp_manual", contacto["telefono"], "abierto", actor)
     return {"reserva_id": reserva_id, "plantilla": plantilla, "canal": "whatsapp_manual", "estado": "abierto"}
 
 
@@ -212,10 +240,10 @@ def enviar_por_correo(conexion, empresa_id, reserva_id, plantilla, actor, buzon=
         buzon.enviar(asunto.format_map(_Seguro(variables)), texto.format_map(_Seguro(variables)),
                      destinos=[contacto["correo"]])
     except Exception as error:  # noqa: BLE001 — el motivo queda registrado sin datos personales
-        _registrar(conexion, empresa_id, reserva_id, plantilla, "correo", contacto["correo"],
+        registrar(conexion, empresa_id, reserva_id, plantilla, "correo", contacto["correo"],
                    "fallido", actor, type(error).__name__)
         return {"reserva_id": reserva_id, "plantilla": plantilla, "canal": "correo", "estado": "fallido"}
-    _registrar(conexion, empresa_id, reserva_id, plantilla, "correo", contacto["correo"], "enviado", actor)
+    registrar(conexion, empresa_id, reserva_id, plantilla, "correo", contacto["correo"], "enviado", actor)
     return {"reserva_id": reserva_id, "plantilla": plantilla, "canal": "correo", "estado": "enviado"}
 
 

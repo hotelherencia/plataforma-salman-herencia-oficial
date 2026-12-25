@@ -132,6 +132,8 @@ def _crear_reserva_de_grupo(
         convenio_id=convenio_id,
         cliente_id=cliente_id,
         es_huesped_provisorio=es_huesped_provisorio,
+        monto_agencia_clp=hab.get("monto_agencia_clp"),
+        actor=actor,
     )
     reserva_id = creada["reserva_id"]
     for huesped_extra in hab.get("huespedes") or []:
@@ -307,7 +309,8 @@ def obtener_grupo(
         "r.tarifa_noche_aceptada_clp, r.total_aceptado_clp, r.personas, r.adultos, r.ninos, "
         "r.titular_aloja, "
         "(SELECT COUNT(*) FROM reserva_huespedes rh WHERE rh.reserva_id = r.id), "
-        "r.es_huesped_provisorio, r.convenio_id, r.tarifa_lista_clp, r.diferencia_convenio_clp "
+        "r.es_huesped_provisorio, r.convenio_id, r.tarifa_lista_clp, r.diferencia_convenio_clp, "
+        "r.monto_agencia_clp, r.total_lista_clp "
         "FROM reservas r JOIN habitaciones h ON h.id = r.habitacion_id "
         "WHERE r.empresa_id = %s AND r.grupo_id = %s "
         "ORDER BY r.inicio, r.habitacion_id, r.id",
@@ -352,6 +355,8 @@ def obtener_grupo(
             "diferencia_convenio_clp": f[17],
             "convenio_id": f[15],
             "total_aceptado_clp": f[8],
+            "monto_agencia_clp": f[18],
+            "total_lista_clp": f[19],
             "personas": f[9] or esperado,
             "adultos": adultos,
             "ninos": ninos,

@@ -155,6 +155,21 @@ class HuespedIn(BaseModel):
         return self
 
 
+def _exigir_monto_agencia(canal: str, montos: list[int | None], con_otra_tarifa: bool) -> None:
+    """Agencia externa (Booking, Airbnb): se registra el monto que cobró el sitio (alcance V1, 2026-12-22)."""
+    if canal != "ota":
+        if any(m is not None for m in montos):
+            raise ValueError("monto_agencia_clp solo va en reservas de agencia externa (canal ota)")
+        return
+    if any(m is None for m in montos):
+        raise ValueError("indica monto_agencia_clp: lo que cobró el sitio por toda la estadía")
+    if con_otra_tarifa:
+        raise ValueError("una reserva de agencia externa no lleva convenio ni upgrade a tarifa Single")
+
+
+MontoAgencia = Field(default=None, gt=0, le=100_000_000)
+
+
 class ReservaIn(BaseModel):
     habitacion_id: str = Field(min_length=1, max_length=50)
     inicio: date
@@ -177,11 +192,18 @@ class ReservaIn(BaseModel):
     convenio_id: str | None = Field(default=None, max_length=50)
     cliente_id: str | None = Field(default=None, max_length=50)
     es_huesped_provisorio: bool = False
+    # Agencia externa: total de la estadía que cobró el sitio, IVA incluido.
+    monto_agencia_clp: int | None = MontoAgencia
 
     @field_validator("cama_adicional")
     @classmethod
     def _sin_cama(cls, valor):
         return _sin_cama_adicional(valor)
+
+    @model_validator(mode="after")
+    def _monto_agencia(self):
+        _exigir_monto_agencia(self.canal, [self.monto_agencia_clp], bool(self.convenio_id or self.upgrade_a_single))
+        return self
 
 
 class ReceptorFacturaIn(BaseModel):
@@ -958,6 +980,7 @@ class GrupoHabitacionIn(BaseModel):
     hora_salida: str | None = Field(default=None, pattern=r"^\d{1,2}:\d{2}$")
     cama_adicional: bool | None = None
     mascotas: bool | None = None
+    monto_agencia_clp: int | None = MontoAgencia
     huespedes: list[ReservaHuespedIn] | None = Field(default=None, max_length=30)
 
     @field_validator("cama_adicional")
@@ -983,6 +1006,11 @@ class GrupoIn(BaseModel):
     cliente_id: str | None = Field(default=None, max_length=50)
     es_huesped_provisorio: bool = False
 
+    @model_validator(mode="after")
+    def _monto_agencia(self):
+        _exigir_monto_agencia(self.canal, [h.monto_agencia_clp for h in self.habitaciones], bool(self.convenio_id))
+        return self
+
 
 class GrupoReservaIn(BaseModel):
     """Alta de una habitación nueva o vínculo de una reserva existente en un grupo."""
@@ -998,6 +1026,7 @@ class GrupoReservaIn(BaseModel):
     hora_salida: str | None = Field(default=None, pattern=r"^\d{1,2}:\d{2}$")
     cama_adicional: bool | None = None
     mascotas: bool | None = None
+    monto_agencia_clp: int | None = MontoAgencia
     huespedes: list[ReservaHuespedIn] | None = Field(default=None, max_length=30)
 
     @field_validator("cama_adicional")

@@ -410,6 +410,8 @@ def confirmar_reserva(
                 convenio_id=reserva.convenio_id,
                 cliente_id=reserva.cliente_id,
                 es_huesped_provisorio=reserva.es_huesped_provisorio,
+                monto_agencia_clp=reserva.monto_agencia_clp,
+                actor=sesion.nombre,
             )
         except reservas_db.SinCupo as error:
             return 409, {"detail": str(error)}

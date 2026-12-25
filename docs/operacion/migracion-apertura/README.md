@@ -16,6 +16,7 @@ Scripts idempotentes y plantillas CSV saneadas (sin contraseñas, claves ni PII 
    > Los insumos internos no vendibles en minibar se cargan con `activo=false` para no aparecer como cargo de huésped en recepción, conservando su control de stock y stock mínimo.
 2. `incidencias_iniciales_ejemplo.csv` — Carga en `0059` (`incidencias` + bitácora `incidencia_eventos`) con `id` determinístico por `codigo_externo` (`INC-APR-...`).
 3. `reservas_y_anticipos_corte_2026_12_31_plantilla.csv` — Plantilla validada para reservas futuras (`salida > 2026-12-31`) y anticipos heredados al corte `31-12-2026` (exige `anticipo_medio` en `efectivo|debito|credito|transferencia` cuando `anticipo_clp > 0`, en línea con `#401`).
+   > Las reservas de Booking o Airbnb van con `canal` = `ota` y `monto_agencia_clp` = lo que cobró el sitio por toda la estadía, con IVA. Es obligatorio en ellas y debe quedar vacío en las demás (alcance V1, 2026-12-22).
 
 ## Uso del script (`scripts/cargar_apertura_operativa.py`)
 

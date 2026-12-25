@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 import psycopg
 from psycopg.errors import ExclusionViolation
 
-from . import clientes, hotel_sql, iva, politicas, precios
+from . import clientes, hotel_sql, iva, politicas, precios, seguridad
 
 VIGENCIA_OFERTA = timedelta(minutes=15)
 ESTABLECIMIENTO_SINTETICO = "EST-SINT-001"
@@ -49,6 +49,10 @@ class SinCupo(Exception):
 
 class SinTarifaVigente(Exception):
     """409: no hay tarifa para la fecha de inicio."""
+
+
+class MontoAgenciaInvalido(SinTarifaVigente):
+    """409: el monto de la agencia externa falta, sobra o no alcanza a repartirse."""
 
 
 class HabitacionNoVendible(Exception):
@@ -473,6 +477,19 @@ def _cotizacion_single_para_upgrade(
     raise SinTarifaVigente("no hay tarifa Single vigente para cotizar el upgrade")
 
 
+def _cotizacion_de_agencia(cotizacion: precios.Cotizacion, monto_clp: int) -> precios.Cotizacion:
+    """Reparte lo que cobró el sitio entre las noches, en pesos enteros y sin perder ninguno: la suma de
+    las noches es exactamente el monto (los pesos que sobran van en las primeras noches)."""
+    dias = [noche for noche, _ in cotizacion.noches]
+    if monto_clp < len(dias):
+        raise MontoAgenciaInvalido("el monto que cobró el sitio no alcanza a un peso por noche")
+    base, resto = divmod(monto_clp, len(dias))
+    return precios.Cotizacion(
+        inicio=cotizacion.inicio, sin_tarifa=None,
+        noches=[(dia, precios.PrecioNoche(base + (1 if i < resto else 0), "agencia")) for i, dia in enumerate(dias)],
+    )
+
+
 def crear_reserva(
     conexion: psycopg.Connection,
     empresa_id: str,
@@ -495,8 +512,18 @@ def crear_reserva(
     convenio_id: str | None = None,
     cliente_id: str | None = None,
     es_huesped_provisorio: bool = False,
+    monto_agencia_clp: int | None = None,
+    actor: str = "sistema",
 ) -> dict:
     canal_normalizado = canal if canal in CANALES_RESERVA else "recepcion"
+    # Alcance V1 (decisión del propietario, 2026-12-22): Booking y Airbnb se cargan a mano con el monto que
+    # cobró el sitio. Sin él la reserva quedaría a tarifa del hotel sin que nadie lo note.
+    if canal_normalizado == CANAL_AGENCIA_EXTERNA and monto_agencia_clp is None:
+        raise MontoAgenciaInvalido("indica el monto que cobró el sitio por toda la estadía")
+    if canal_normalizado != CANAL_AGENCIA_EXTERNA and monto_agencia_clp is not None:
+        raise MontoAgenciaInvalido("el monto que cobró el sitio solo va en reservas de agencia externa")
+    if monto_agencia_clp is not None and (convenio_id or upgrade_a_single):
+        raise MontoAgenciaInvalido("una reserva de agencia externa no lleva convenio ni upgrade a tarifa Single")
     # Un RUT es una sola persona o empresa: si ya es de un cliente registrado con otro nombre, no se acepta.
     if huesped_documento and huesped_documento_tipo == "rut":
         clientes.exigir_nombre_coherente(conexion, clientes.rut_clave(huesped_documento), huesped_nombre)
@@ -509,6 +536,7 @@ def crear_reserva(
     if cotizacion.sin_tarifa is not None:
         raise SinTarifaVigente(f"sin tarifa vigente para {habitacion_id} la noche {cotizacion.sin_tarifa}")
     tarifa_lista = None
+    total_lista = None
     diferencia_convenio = None
     convenio_aplicado = None
     cliente_final = cliente_id.strip() if isinstance(cliente_id, str) and cliente_id.strip() else None
@@ -528,6 +556,11 @@ def crear_reserva(
         )
         if cliente_final is None and convenio_aplicado.get("cliente_id"):
             cliente_final = convenio_aplicado["cliente_id"]
+    elif monto_agencia_clp is not None:
+        total_lista = cotizacion.total
+        cotizacion = _cotizacion_de_agencia(cotizacion, monto_agencia_clp)
+        # El sitio ya cobró por quienes se alojan: no se suma un recargo por niño. Los demás extras son del hotel.
+        extras = {k: v for k, v in (extras or {}).items() if k != "ninos"} or None
     if cliente_final is not None:
         existe_cli = conexion.execute(
             "SELECT 1 FROM clientes WHERE id = %s",
@@ -540,7 +573,8 @@ def crear_reserva(
         {"habitacion_id": habitacion_id, "tarifa_noche_clp": cotizacion.tarifa_primera, "total_clp": cotizacion.total},
         cuerpo_politica, extras, iva.tasa(conexion), (fin - inicio).days,
     )
-    if not item.get("reservable", True):
+    # El mínimo de noches es una regla de venta del hotel: lo que el sitio ya vendió se recibe igual.
+    if not item.get("reservable", True) and monto_agencia_clp is None:
         raise SinTarifaVigente(
             f"la estadía no cumple el mínimo de {item['minimo_noches']} noches de la política del hotel"
         )
@@ -574,6 +608,12 @@ def crear_reserva(
             "diferencia_convenio_clp": diferencia_convenio,
             "tarifa_noche_aceptada_clp": tarifa,
         })
+    elif monto_agencia_clp is not None:
+        columnas_reserva.update({
+            "monto_agencia_clp": monto_agencia_clp,
+            "total_lista_clp": total_lista,
+            "tarifa_noche_aceptada_clp": tarifa,
+        })
     if grupo_id is not None:
         columnas_reserva["grupo_id"] = grupo_id
     creada = hotel_sql.reservar(
@@ -583,6 +623,10 @@ def crear_reserva(
         recargos=item.get("recargos") or [],
     )
     reserva_id = creada["reserva_id"]
+    if monto_agencia_clp is not None:
+        # Es el único precio que escribe una persona: queda con autor y contra la tarifa del hotel.
+        seguridad.auditar(conexion, actor, "reserva-monto-agencia", reserva_id,
+                          f"monto {monto_agencia_clp}, tarifa del hotel {total_lista}")
     if titular_aloja and not es_huesped_provisorio:
         from . import huespedes as huespedes_db
         titular_id = huespedes_db.asegurar_titular_reserva(
@@ -627,6 +671,12 @@ def crear_reserva(
             "convenio_nombre": convenio_aplicado["nombre"],
             "tarifa_lista_clp": tarifa_lista,
             "diferencia_convenio_clp": diferencia_convenio,
+        })
+    if monto_agencia_clp is not None:
+        respuesta.update({
+            "monto_agencia_clp": monto_agencia_clp,
+            "total_lista_clp": total_lista,
+            "diferencia_agencia_clp": monto_agencia_clp - total_lista,
         })
     if cliente_final is not None:
         respuesta["cliente_id"] = cliente_final

@@ -14,6 +14,7 @@ inventa ningún dato.
 from __future__ import annotations
 
 import copy
+import re
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -41,8 +42,30 @@ TEMAS_CONOCIMIENTO = (
 # que las fuentes internas no coinciden.
 TEXTO_CANCELACION_INICIAL = (
     "cancelación gratuita hasta 24 horas antes de la llegada; "
-    "fuera de plazo se cobra el total de la reserva (control no-show)"
+    "fuera de plazo se cobra el total de la reserva"
 )
+
+TEXTO_NO_SHOW_INICIAL = "Si no se anula con 24 h de anticipación, se cobra el total de la reserva."
+RESPUESTA_BOOKING_INICIAL = (
+    "Las reservas de Booking se rigen por las condiciones de esa plataforma; "
+    "el cobro del hotel por anular tarde o no llegar no se aplica a ellas."
+)
+
+# Jerga interna («control no-show») y la comisión de Booking que traían los textos iniciales. El propietario pidió
+# quitarlas (25-12-2026): se limpian al leer y al guardar, porque siguen escritas en políticas ya guardadas y en
+# la copia que conserva cada reserva. Un texto que el hotel redactó a su manera no se toca.
+_JERGA_CANCELACION = re.compile(r"\s*\(control[ -]no[ -]show\)", re.IGNORECASE)
+_TEXTOS_REEMPLAZADOS = {
+    "Control no-show: si no se anula con 24 h de anticipación se cobra el total de la reserva.": TEXTO_NO_SHOW_INICIAL,
+    "Las reservas de Booking se rigen por las condiciones de esa plataforma "
+    "(comisión del 15 %); el control no-show directo del hotel no se aplica a ellas.": RESPUESTA_BOOKING_INICIAL,
+}
+
+
+def sin_jerga(texto: str | None) -> str | None:
+    if not texto:
+        return texto
+    return _TEXTOS_REEMPLAZADOS.get(texto.strip()) or _JERGA_CANCELACION.sub("", texto)
 
 
 def _bloque(confirmacion: str, **campos) -> dict:
@@ -91,7 +114,7 @@ INICIAL: dict[str, Any] = {
         CONFIRMADO,
         penalidad_tipo="porcentaje",
         penalidad_valor=100,
-        texto_visible="Control no-show: si no se anula con 24 h de anticipación se cobra el total de la reserva.",
+        texto_visible=TEXTO_NO_SHOW_INICIAL,
         nota_confirmacion="Ratificado por Administración (21-11-2026).",
     ),
     "deposito": _bloque(
@@ -272,7 +295,7 @@ INICIAL: dict[str, Any] = {
          "respuesta": "Hay 8 habitaciones en el primer piso y la habitación 7 tiene baño adaptado. El hotel no cuenta con rampa.",
          "publica": True, "confirmacion": CONFIRMADO},
         {"id": "FAQ-20", "pregunta": "¿Qué pasa si cancelo una reserva hecha por Booking?",
-         "respuesta": "Las reservas de Booking se rigen por las condiciones de esa plataforma (comisión del 15 %); el control no-show directo del hotel no se aplica a ellas.",
+         "respuesta": RESPUESTA_BOOKING_INICIAL,
          "publica": True, "confirmacion": CONFIRMADO},
     ],
 }
@@ -447,7 +470,7 @@ def validar_cuerpo(cuerpo: dict) -> dict:
         faq.append({
             "id": _texto(item.get("id") or f"FAQ-{i+1:02d}", f"faq[{i}].id", 40, opcional=False),
             "pregunta": _texto(item.get("pregunta"), f"faq[{i}].pregunta", 300, opcional=False),
-            "respuesta": _texto(item.get("respuesta"), f"faq[{i}].respuesta", 2000, opcional=False),
+            "respuesta": sin_jerga(_texto(item.get("respuesta"), f"faq[{i}].respuesta", 2000, opcional=False)),
             "publica": bool(item.get("publica", True)),
             "confirmacion": _confirmacion(item.get("confirmacion", CONFIRMADO), f"faq[{i}].confirmacion"),
         })
@@ -466,14 +489,14 @@ def validar_cuerpo(cuerpo: dict) -> dict:
             "horas_antelacion_gratis": _entero(cancelacion.get("horas_antelacion_gratis"), "horas_antelacion_gratis", 0, 24 * 30),
             "penalidad_tipo": penalidad,
             "penalidad_valor": _entero(cancelacion.get("penalidad_valor"), "cancelacion.penalidad_valor", 0, 100_000_000),
-            "texto_visible": _texto(cancelacion.get("texto_visible"), "cancelacion.texto_visible", 800),
+            "texto_visible": sin_jerga(_texto(cancelacion.get("texto_visible"), "cancelacion.texto_visible", 800)),
             "nota_confirmacion": _texto(cancelacion.get("nota_confirmacion"), "cancelacion.nota_confirmacion", 800),
         },
         "no_show": {
             "confirmacion": _confirmacion(no_show.get("confirmacion", NO_DEFINIDO), "no_show.confirmacion"),
             "penalidad_tipo": penalidad_ns,
             "penalidad_valor": _entero(no_show.get("penalidad_valor"), "no_show.penalidad_valor", 0, 100_000_000),
-            "texto_visible": _texto(no_show.get("texto_visible"), "no_show.texto_visible", 800),
+            "texto_visible": sin_jerga(_texto(no_show.get("texto_visible"), "no_show.texto_visible", 800)),
             "nota_confirmacion": _texto(no_show.get("nota_confirmacion"), "no_show.nota_confirmacion", 800),
         },
         "deposito": {

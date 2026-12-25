@@ -1,9 +1,10 @@
 import Link from 'next/link'
-import { ETIQUETA_GRAVEDAD, etiqueta, resumirAtencion } from '../../../lib/operacion-etiquetas'
+import { ETIQUETA_CORREO_HUESPED, ETIQUETA_GRAVEDAD, etiqueta, resumirAtencion } from '../../../lib/operacion-etiquetas'
 
 const GRUPOS = [
   ['llegadas_atrasadas', 'Llegadas atrasadas', (i) => `${i.id} · ${i.habitacion_id} · llegada ${i.fecha}`],
   ['salidas_atrasadas', 'Salidas atrasadas', (i) => `${i.id} · ${i.habitacion_id} · salida ${i.fecha}`],
+  ['correos_sin_enviar', 'Correos al huésped que no salieron', (i) => `${i.id} · ${i.habitacion_id} · ${etiqueta(ETIQUETA_CORREO_HUESPED, i.plantilla)}`],
   ['limpiezas_por_verificar', 'Limpiezas por verificar', (i) => `Habitación ${i.habitacion_id}`],
   ['incidencias_abiertas', 'Incidencias abiertas', (i) => `${i.habitacion_id || 'Área común'} · ${etiqueta(ETIQUETA_GRAVEDAD, i.gravedad)}${i.bloquea ? ' · BLOQUEA LA HABITACIÓN' : ''} · ${i.descripcion}`],
   ['productos_bajo_minimo', 'Productos bajo el mínimo', (i) => `${i.nombre}${i.nivel === 'sin_stock' ? ' · sin stock' : ''}`],

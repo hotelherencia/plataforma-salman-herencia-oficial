@@ -447,6 +447,14 @@ def cargar_reservas_apertura_csv(
             canal = (f.get("canal") or "directo").strip().lower()
             if canal not in reservas_db.CANALES_RESERVA:
                 raise ValueError(f"canal inválido: «{canal}»")
+            # Booking y Airbnb se cargan con lo que cobró el sitio, no con la tarifa del hotel (alcance V1).
+            monto_agencia = None
+            if (f.get("monto_agencia_clp") or "").strip():
+                monto_agencia = _int_csv(f["monto_agencia_clp"], "monto_agencia_clp", minimo=1)
+            if canal == reservas_db.CANAL_AGENCIA_EXTERNA and monto_agencia is None:
+                raise ValueError("canal ota exige monto_agencia_clp: lo que cobró el sitio por toda la estadía")
+            if canal != reservas_db.CANAL_AGENCIA_EXTERNA and monto_agencia is not None:
+                raise ValueError("monto_agencia_clp solo va con canal ota (agencia externa)")
             nombre = " ".join(f["titular_nombre"].split())[:200]
             if not nombre:
                 raise ValueError("titular_nombre es obligatorio")
@@ -476,6 +484,7 @@ def cargar_reservas_apertura_csv(
                 "linea": linea, "codigo_externo": cod, "habitacion_id": hab_id,
                 "llegada": llegada, "salida": salida, "adultos": adultos, "ninos": ninos,
                 "personas": personas, "canal": canal, "titular_nombre": nombre,
+                "monto_agencia_clp": monto_agencia,
                 "documento_tipo": doc_tipo, "documento": doc_norm,
                 "anticipo_clp": anticipo, "anticipo_medio": anticipo_medio,
                 "fecha_anticipo": fecha_ant, "comprobante": comprobante,
@@ -514,6 +523,8 @@ def cargar_reservas_apertura_csv(
                     personas=item["personas"],
                     canal=item["canal"],
                     extras={"ninos": item["ninos"]} if item["ninos"] > 0 else None,
+                    monto_agencia_clp=item["monto_agencia_clp"],
+                    actor=actor,
                 )
                 rid = creada["reserva_id"]
                 conexion.execute(
