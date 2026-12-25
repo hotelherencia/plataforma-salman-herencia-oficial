@@ -40,6 +40,15 @@ def _limpiar(conexion):
 
 
 class PoliticasDominioTest(unittest.TestCase):
+    def test_el_texto_de_cancelacion_no_lleva_jerga_ni_en_politicas_ya_guardadas(self):
+        limpio = "cancelación gratuita hasta 24 horas antes de la llegada; fuera de plazo se cobra el total de la reserva"
+        self.assertEqual(politicas.texto_cancelacion(politicas.inicial()), limpio)
+        guardada = politicas.inicial()
+        guardada["cancelacion"]["texto_visible"] = f"{limpio} (control no-show)"
+        self.assertEqual(politicas.texto_cancelacion(politicas.validar_cuerpo(guardada)), limpio)
+        self.assertEqual(politicas.sin_jerga("Se cobra (Control-no-show)."), "Se cobra.")
+        self.assertIsNone(politicas.sin_jerga(None))
+
     def test_inicial_marca_pendientes_sin_inventar(self):
         cuerpo = politicas.inicial()
         self.assertEqual(cuerpo["llegada_salida"]["hora_llegada_desde"], "14:00")

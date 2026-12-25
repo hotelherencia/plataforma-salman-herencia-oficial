@@ -14,6 +14,7 @@ inventa ningún dato.
 from __future__ import annotations
 
 import copy
+import re
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -41,8 +42,16 @@ TEMAS_CONOCIMIENTO = (
 # que las fuentes internas no coinciden.
 TEXTO_CANCELACION_INICIAL = (
     "cancelación gratuita hasta 24 horas antes de la llegada; "
-    "fuera de plazo se cobra el total de la reserva (control no-show)"
+    "fuera de plazo se cobra el total de la reserva"
 )
+
+# Jerga interna que traía el texto inicial. El propietario pidió quitarla (25-12-2026): se limpia al leer y al
+# guardar, porque sigue escrita en políticas ya guardadas y en la copia que conserva cada reserva.
+_JERGA_CANCELACION = re.compile(r"\s*\(control[ -]no[ -]show\)", re.IGNORECASE)
+
+
+def sin_jerga(texto: str | None) -> str | None:
+    return _JERGA_CANCELACION.sub("", texto) if texto else texto
 
 
 def _bloque(confirmacion: str, **campos) -> dict:
@@ -466,7 +475,7 @@ def validar_cuerpo(cuerpo: dict) -> dict:
             "horas_antelacion_gratis": _entero(cancelacion.get("horas_antelacion_gratis"), "horas_antelacion_gratis", 0, 24 * 30),
             "penalidad_tipo": penalidad,
             "penalidad_valor": _entero(cancelacion.get("penalidad_valor"), "cancelacion.penalidad_valor", 0, 100_000_000),
-            "texto_visible": _texto(cancelacion.get("texto_visible"), "cancelacion.texto_visible", 800),
+            "texto_visible": sin_jerga(_texto(cancelacion.get("texto_visible"), "cancelacion.texto_visible", 800)),
             "nota_confirmacion": _texto(cancelacion.get("nota_confirmacion"), "cancelacion.nota_confirmacion", 800),
         },
         "no_show": {

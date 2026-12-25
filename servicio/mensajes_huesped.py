@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 import psycopg
 
-from . import canal_publico, operacion, seguridad
+from . import canal_publico, operacion, politicas, seguridad
 
 MARCA = "Hotel Herencia"
 PATRON_CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
@@ -137,7 +137,7 @@ def _variables(conexion: psycopg.Connection, empresa_id: str, reserva_id: str) -
     if r is None:
         return {}
     nombre, inicio, fin, total, tipo, snapshot = r
-    cancelacion = ((snapshot or {}).get("texto_cancelacion") or "").strip()
+    cancelacion = (politicas.sin_jerga((snapshot or {}).get("texto_cancelacion")) or "").strip()
     if cancelacion:  # la política se guarda como fragmento; al huésped le llega como frase
         cancelacion = cancelacion[0].upper() + cancelacion[1:].rstrip(".") + "."
     return {
