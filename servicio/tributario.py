@@ -2,7 +2,8 @@
 
 Reglas clave:
 - Resume boletas, facturas y notas de crédito/reversos por mes calendario:
-  neto, IVA (tasa vigente desde `ajustes_plataforma`, nunca hardcodeada) y total.
+  neto, IVA y total. La tasa es la que regía en la fecha de cada operación (`iva.tasa_en`); un reverso
+  usa la del pago que reversa, y un movimiento directo, el desglose que guardó al registrarse.
 - Ventas con tarjeta de fin de mes cuyo abono bancario cae en el mes siguiente
   suman al débito fiscal del **mes de la venta** y se detallan explícitamente como
   «en tránsito» respecto de la cartola del mes siguiente.
@@ -48,24 +49,31 @@ def resumen_tributario_mensual(
     dias_mes = calendar.monthrange(anio, mes)[1]
     desde = date(anio, mes, 1)
     hasta = desde + timedelta(days=dias_mes)
-    tasa = iva.tasa(conexion)
+    tasa = iva.tasa_en(conexion, hasta - timedelta(days=1))
+    tasas: dict[date, Decimal] = {}
     comisiones = conciliacion_bancaria.obtener_comisiones(conexion, empresa_id)
 
     # 1. Ventas/cobros con documento (pagos de reservas + movimientos directos cobrados)
     filas_ventas = conexion.execute(
-        "SELECT fecha_contable, documento_tipo, tipo_doc_op, medio, monto_clp, folio, ref_id FROM ("
+        "SELECT fecha_contable, documento_tipo, tipo_doc_op, medio, monto_clp, folio, ref_id, "
+        "fecha_tasa, neto_guardado, iva_guardado FROM ("
         "  SELECT p.fecha_contable, p.documento_tipo, "
         "    CASE WHEN p.tipo = 'reverso' THEN 'nota_credito' ELSE 'venta' END AS tipo_doc_op, "
         "    p.medio, CASE WHEN p.tipo = 'reverso' THEN -p.monto_clp ELSE p.monto_clp END AS monto_clp, "
-        "    p.documento_folio AS folio, p.id AS ref_id "
+        "    p.documento_folio AS folio, p.id AS ref_id, "
+        "    COALESCE(po.fecha_contable, p.fecha_contable) AS fecha_tasa, "
+        "    NULL::bigint AS neto_guardado, NULL::bigint AS iva_guardado "
         "  FROM pagos p JOIN reservas r ON r.id = p.reserva_id "
+        "  LEFT JOIN pagos po ON po.id = p.referencia_pago_id "
         "  WHERE r.empresa_id = %s AND p.estado = 'confirmado' "
         "  AND p.fecha_contable >= %s AND p.fecha_contable < %s "
         "  UNION ALL "
         "  SELECT d.fecha_contable, d.documento_tipo, "
         "    CASE WHEN d.tipo = 'reverso_directo' THEN 'nota_credito' ELSE 'venta' END AS tipo_doc_op, "
         "    d.medio, CASE WHEN d.tipo = 'reverso_directo' THEN -d.monto_clp ELSE d.monto_clp END AS monto_clp, "
-        "    d.documento_folio AS folio, d.id AS ref_id "
+        "    d.documento_folio AS folio, d.id AS ref_id, d.fecha_contable, "
+        "    CASE WHEN d.tipo = 'reverso_directo' THEN -d.neto_clp ELSE d.neto_clp END, "
+        "    CASE WHEN d.tipo = 'reverso_directo' THEN -d.iva_clp ELSE d.iva_clp END "
         "  FROM movimientos_directos d LEFT JOIN movimientos_directos o ON o.id = d.referencia_id "
         "  WHERE d.empresa_id = %s AND d.fecha_contable >= %s AND d.fecha_contable < %s "
         "  AND (d.tipo = 'cargo_directo' OR (d.tipo = 'reverso_directo' AND o.tipo = 'cargo_directo'))"
@@ -83,10 +91,15 @@ def resumen_tributario_mensual(
     diario: dict[str, dict] = {}
     ventas_en_transito = []
 
-    for fecha_c, doc_tipo, tipo_op, medio, monto, folio, ref_id in filas_ventas:
+    for fecha_c, doc_tipo, tipo_op, medio, monto, folio, ref_id, fecha_tasa, neto_g, iva_g in filas_ventas:
         monto_i = int(monto)
         clave = "nota_credito" if tipo_op == "nota_credito" else (doc_tipo if doc_tipo in por_documento else "pendiente")
-        neto_i, iva_i = _desglose(monto_i, tasa)
+        if neto_g is not None and iva_g is not None:
+            neto_i, iva_i = int(neto_g), int(iva_g)
+        else:
+            if fecha_tasa not in tasas:
+                tasas[fecha_tasa] = iva.tasa_en(conexion, fecha_tasa)
+            neto_i, iva_i = _desglose(monto_i, tasas[fecha_tasa])
         bucket = por_documento[clave]
         bucket["cantidad"] += 1
         bucket["total_clp"] += monto_i
@@ -136,7 +149,8 @@ def resumen_tributario_mensual(
             filtro, parametros = (" AND receptor_rut IS NOT NULL AND receptor_rut <> %s", [rut_empresa])
         propias = conexion.execute(
             "SELECT COUNT(*), COALESCE(SUM(monto_neto_clp), 0), COALESCE(SUM(iva_clp), 0), COALESCE(SUM(monto_total_clp), 0), "
-            "COUNT(*) FILTER (WHERE receptor_rut IS NULL) "
+            "COUNT(*) FILTER (WHERE receptor_rut IS NULL), "
+            "COALESCE(SUM(iva_clp) FILTER (WHERE receptor_rut IS NULL), 0) "
             "FROM documentos_proveedor WHERE clase = %s AND estado = %s "
             "AND fecha_emision >= %s AND fecha_emision < %s"
             + (" AND (receptor_rut IS NULL OR receptor_rut = %s)" if rut_empresa else ""),
@@ -190,6 +204,8 @@ def resumen_tributario_mensual(
                 "notas_credito_iva_clp": int(nc_otro_rut[1] or 0),
             },
             "sin_receptor_cantidad": sin_receptor,
+            # Parte del crédito que depende de completar la sociedad receptora.
+            "sin_receptor_iva_clp": int(compras_facturas[5] or 0) - int(compras_nc[5] or 0),
         },
         "borrador_f29": {
             "ventas_tributarias_neto_clp": neto_afecto_ventas,

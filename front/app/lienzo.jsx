@@ -48,9 +48,9 @@ function LienzoPrivado({ children }) {
       <div className="contenido">
         {sesion.usuario?.mfa_pendiente && (
           <p role="status" className="alerta aviso-mfa-pendiente">
-            Tu cuenta de administrador aún no tiene doble factor. Actívalo ahora con Google
-            Authenticator en <Link href="/cuenta">Mi cuenta</Link>: desde entonces se pedirá el
-            código en cada acceso.
+            Activa el doble factor en <Link href="/cuenta">Mi cuenta</Link> para empezar a operar: hasta
+            entonces las demás pantallas no responden. Se usa Google Authenticator y pedirá un código
+            en cada acceso.
           </p>
         )}
         {children}
