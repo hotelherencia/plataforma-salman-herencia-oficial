@@ -356,6 +356,11 @@ code,
   align-items: end;
 }
 
+/* Va suelto entre tarjetas (ficha y Aseo): el mismo aire que deja una tarjeta. */
+.formulario[data-reporte-incidencia] {
+  margin-bottom: var(--e-5);
+}
+
 .campo {
   gap: var(--e-2);
   min-width: 0;
